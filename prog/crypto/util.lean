@@ -22,3 +22,12 @@ def printHex (label : String) (p n w : UInt64) : UInt64 :=
 partial def fill (p c n w : UInt64) : UInt64 :=
   if n == 0 then w else fill (p + 1) c (n - 1) (store8 p c w)
 end CU
+
+namespace CU
+open LSC
+/-! Arena reclaim for hot loops: the runtime is a bump arena (globals[0] = bump pointer) with
+    no free. `arenaMark`/`arenaReset` rewind it around an operation whose heap results are dead
+    afterwards (e.g. one signature verification returning a 0/1 flag). -/
+def arenaMark (w : UInt64) : UInt64 := load64 (globals w) w
+def arenaReset (m w : UInt64) : UInt64 := store64 (globals w) m w
+end CU

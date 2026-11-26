@@ -1,0 +1,7 @@
+# P1: ed25519 scalar (lsc), 2000 ops each, pinned CPU 2, arena mark/reset per op; references back to back (not linked)
+ed25519 verify/s=2892 sign/s=2608 verified_ok=2000 arena_bytes_per_verify=393680 per_sign=505568
+ed25519 verify/s=3001 sign/s=2549 verified_ok=2000 arena_bytes_per_verify=393680 per_sign=505568
+ed25519 verify/s=3007 sign/s=2505 verified_ok=2000 arena_bytes_per_verify=393680 per_sign=505568
+openssl speed:                               sign    verify    sign/s verify/s
+openssl speed:  253 bits EdDSA (Ed25519)   0.0000s   0.0001s  30772.7  11447.0
+pynacl (libsodium) verify/s=23612 sign/s=60321
