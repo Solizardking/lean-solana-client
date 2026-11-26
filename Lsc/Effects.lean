@@ -23,7 +23,9 @@ namespace Lsc.Effects
 
 def effectIntrinsics : List String :=
   ["syscall6", "load8", "load16", "load32", "load64", "store8", "store16", "store32", "store64",
-   "xadd64", "xchg64", "cas64", "mfence", "pause", "rdtsc", "futexWait", "futexWake", "writeStr", "bytesPtr", "bytesAlloc"]
+   "xadd64", "xchg64", "cas64", "mfence", "pause", "rdtsc", "futexWait", "futexWake", "writeStr", "bytesPtr", "bytesAlloc",
+   "vload", "vload128", "vstore", "vstore128", "vbcast32", "vadd32", "vadd64", "vxor", "vand", "vor", "vandn",
+   "vshufb", "vadd32m", "vsrl32", "vsll32", "vsrl64", "vsll64"]
 
 def isEffectIntrinsic : Name → Bool
   | .str (.str .anonymous "LSC") s => effectIntrinsics.contains s

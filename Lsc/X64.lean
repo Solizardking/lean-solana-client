@@ -123,6 +123,29 @@ def rorCl32 (dst : Reg) : AsmM Unit := bytes [rex false 0 0 dst, 0xD3, modrm 3 1
 def rorCl64 (dst : Reg) : AsmM Unit := bytes [rex true 0 0 dst, 0xD3, modrm 3 1 dst]
 def bswap32 (r : Reg) : AsmM Unit := bytes [rex false 0 0 r, 0x0F, 0xC8 + r % 8]
 def bswap64 (r : Reg) : AsmM Unit := bytes [rex true 0 0 r, 0x0F, 0xC8 + r % 8]
+/-- 3-byte VEX prefix + opcode. `r` = ModRM.reg (dst or opcode ext), `b` = ModRM.rm / base,
+    `v` = VEX.vvvv source, `mm` 1=0F 2=0F38 3=0F3A, `pp` 0=none 1=66 2=F3 3=F2, `l` 0=128 1=256. -/
+def vexOp (r b v mm pp l : Nat) (w : Bool) (opc : Nat) : AsmM Unit :=
+  bytes [0xC4,
+    (if r ≥ 8 then 0 else 0x80) ||| 0x40 ||| (if b ≥ 8 then 0 else 0x20) ||| mm,
+    (if w then 0x80 else 0) ||| ((15 - v % 16) <<< 3) ||| (l <<< 2) ||| pp,
+    opc]
+/-- VEX reg,reg,reg form: dst := op(src1 = vvvv, src2 = rm) -/
+def vRRR (mm pp l opc dst s1 s2 : Nat) : AsmM Unit := do
+  vexOp dst s2 s1 mm pp l false opc; byte (modrm 3 dst s2)
+/-- VEX reg, [base+disp] form (vvvv = s1) -/
+def vRM (mm pp l opc dst s1 base : Nat) (d : Int) : AsmM Unit := do
+  vexOp dst base s1 mm pp l false opc; memOp dst base d
+/-- vmovdqu ymm/xmm, [base+d] -/
+def vLoad (l dst base : Nat) (d : Int) : AsmM Unit := vRM 1 2 l 0x6F dst 0 base d
+/-- vmovdqu [base+d], ymm/xmm -/
+def vStore (l src base : Nat) (d : Int) : AsmM Unit := vRM 1 2 l 0x7F src 0 base d
+/-- vpbroadcastd ymm, [base+d] -/
+def vBcast32 (dst base : Nat) (d : Int) : AsmM Unit := vRM 2 1 1 0x58 dst 0 base d
+/-- shift by immediate: VEX.vvvv = dst, rm = src, reg = opcode extension -/
+def vShiftI (opc ext dst src n : Nat) : AsmM Unit := do
+  vexOp ext src dst 1 1 1 false opc; byte (modrm 3 ext src); byte n
+
 /-- unsigned rdx:rax := rax * r -/
 def mulR (r : Reg) : AsmM Unit := bytes [rex true 0 0 r, 0xF7, modrm 3 4 r]
 def push (r : Reg) : AsmM Unit := do

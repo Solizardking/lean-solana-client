@@ -1,0 +1,9 @@
+    225 vmovdqu
+    600 vpaddd
+    192 vpand
+     64 vpandn
+     65 vpbroadcastd
+    704 vpor
+    576 vpslld
+    672 vpsrld
+    512 vpxor

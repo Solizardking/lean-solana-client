@@ -41,6 +41,26 @@ namespace LSC
 @[extern "lsc_str_len"] opaque strLen (s : @& String) : UInt64
 /-- raw data pointer of a ByteArray (reroots its version tree, hence effectful) -/
 @[never_extract, extern "lsc_bytes_ptr"] opaque bytesPtr (b : @& ByteArray) (w : UInt64) : UInt64
+/-! Vector intrinsics (AVX2; `*128` = SSE-width VEX.128). Operands `d a b` name vector
+    registers v0..v15 and must be literals. Vector registers are machine state, so every op is
+    token-threaded. `vandn d a b` = (~a) & b. `vadd32m d a addr` = a + [addr] (lane-wise u32). -/
+@[never_extract, extern "lsc_vload"] opaque vload (d addr w : UInt64) : UInt64
+@[never_extract, extern "lsc_vstore"] opaque vstore (s addr w : UInt64) : UInt64
+@[never_extract, extern "lsc_vload128"] opaque vload128 (d addr w : UInt64) : UInt64
+@[never_extract, extern "lsc_vstore128"] opaque vstore128 (s addr w : UInt64) : UInt64
+@[never_extract, extern "lsc_vbcast32"] opaque vbcast32 (d addr w : UInt64) : UInt64
+@[never_extract, extern "lsc_vadd32"] opaque vadd32 (d a b w : UInt64) : UInt64
+@[never_extract, extern "lsc_vadd64"] opaque vadd64 (d a b w : UInt64) : UInt64
+@[never_extract, extern "lsc_vadd32m"] opaque vadd32m (d a addr w : UInt64) : UInt64
+@[never_extract, extern "lsc_vxor"] opaque vxor (d a b w : UInt64) : UInt64
+@[never_extract, extern "lsc_vand"] opaque vand (d a b w : UInt64) : UInt64
+@[never_extract, extern "lsc_vor"] opaque vor (d a b w : UInt64) : UInt64
+@[never_extract, extern "lsc_vandn"] opaque vandn (d a b w : UInt64) : UInt64
+@[never_extract, extern "lsc_vshufb"] opaque vshufb (d a b w : UInt64) : UInt64
+@[never_extract, extern "lsc_vsrl32"] opaque vsrl32 (d a n w : UInt64) : UInt64
+@[never_extract, extern "lsc_vsll32"] opaque vsll32 (d a n w : UInt64) : UInt64
+@[never_extract, extern "lsc_vsrl64"] opaque vsrl64 (d a n w : UInt64) : UInt64
+@[never_extract, extern "lsc_vsll64"] opaque vsll64 (d a n w : UInt64) : UInt64
 /-- fresh ByteArray of size n (contents unspecified) -/
 @[never_extract, extern "lsc_bytes_alloc"] opaque bytesAlloc (n w : UInt64) : ByteArray
 /-- address of the 64 KiB static globals area -/

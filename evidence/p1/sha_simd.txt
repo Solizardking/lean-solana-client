@@ -1,0 +1,7 @@
+# P1 step 3: SHA-256 scalar vs AVX2 8-way multi-buffer (lsc), pinned CPU 2, interleaved runs
+sha256 scalar 8x4MiB MB/s=123.4 | sha256 AVX2 8-way MB/s=321.6
+sha256 64MiB MB/s=113.3 sha512 64MiB MB/s=151.2 
+sha256 scalar 8x4MiB MB/s=126.9 | sha256 AVX2 8-way MB/s=301.3
+sha256 64MiB MB/s=128.2 sha512 64MiB MB/s=159.5 
+sha256 scalar 8x4MiB MB/s=126.7 | sha256 AVX2 8-way MB/s=326.5
+sha256 64MiB MB/s=128.8 sha512 64MiB MB/s=160.2 

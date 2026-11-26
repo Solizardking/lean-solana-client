@@ -28,4 +28,17 @@ for n in range(301):
     print(hashlib.sha256(buf[:n]).hexdigest()); print(hashlib.sha512(buf[:n]).hexdigest())
 PY
 if diff <(./out/shasweep) /tmp/lsc_sha_sweep_expected.txt >/dev/null; then echo "PASS sha256+sha512 lengths 0..300 vs hashlib (602/602)"; else echo "FAIL sweep"; fail=1; fi
+# AVX2 8-way multi-buffer SHA-256: 11 lengths x 8 lanes vs hashlib
+python3 scripts/gen_sha256x8.py >/dev/null
+X8="prog/pp_lib.lean prog/crypto/util.lean prog/crypto/sha2_compress.lean prog/crypto/sha2.lean prog/crypto/sha256x8_gen.lean prog/crypto/sha256x8.lean"
+python3 - <<'PY' > /tmp/lsc_x8_expected.txt
+import hashlib
+buf = bytes(((i*31+7) & 255) for i in range(200000))
+for n in [0,1,55,56,63,64,65,119,120,1000,100000]:
+    for i in range(8): print(hashlib.sha256(buf[7*i:7*i+n]).hexdigest())
+PY
+for mode in "" "--no-ra"; do
+  $L build $mode out/shax8 $X8 tests/crypto/sha_x8.lean >/dev/null 2>&1 || { echo "FAIL build x8 $mode"; fail=1; continue; }
+  if diff <(./out/shax8) /tmp/lsc_x8_expected.txt >/dev/null; then echo "PASS sha256 AVX2 8-way ${mode:-default} (88/88)"; else echo "FAIL sha256 x8 ${mode:-default}"; fail=1; fi
+done
 exit $fail

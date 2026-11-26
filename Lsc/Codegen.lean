@@ -292,6 +292,54 @@ def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
       return true
   | "after" => do argVar f ys 1 rax; return true
   | "afterBytes" => do argVar f ys 1 rax; return true
+  -- AVX2 / SSE vector intrinsics on explicit vector registers v0..v15 (ymm/xmm). Register
+  -- operands must be literals; the last argument is the token, returned unchanged.
+  | "vload" | "vload128" | "vstore" | "vstore128" | "vbcast32" | "vadd32" | "vadd64" | "vxor" | "vand"
+  | "vor" | "vandn" | "vshufb" | "vadd32m" | "vsrl32" | "vsll32" | "vsrl64" | "vsll64" => do
+      let k (i : Nat) : CG Nat := do
+        match ys[i]? with
+        | some (.var v) => match f.consts.get? v.idx with
+          | some n => if n < 16 then pure n else fail s!"{c}: vector register {n} out of range"
+          | none => fail s!"{c}: argument {i} must be a literal"
+        | _ => fail s!"{c}: argument {i} must be a literal"
+      let memArg (i : Nat) : CG (Reg × Int) := do
+        let (v, d) : Option VarId × Int := match ys[i]! with
+          | .var a => match f.addrs.get? a.idx with
+            | some (b, kk) => (some b, kk)
+            | none => (some a, 0)
+          | .erased => (none, 0)
+        match v with
+        | some b => match f.homes.get? b.idx with
+          | some r => return (r, d)
+          | none => do loadVar f rcx b; return (rcx, d)
+        | none => fail s!"{c}: bad address"
+      let tokI := ys.size - 1
+      match op with
+      | "vload" | "vload128" | "vbcast32" => do
+          let r ← k 0; let (b, d) ← memArg 1
+          asm (if op == "vbcast32" then vBcast32 r b d else vLoad (if op == "vload" then 1 else 0) r b d)
+      | "vstore" | "vstore128" => do
+          let r ← k 0; let (b, d) ← memArg 1
+          asm (vStore (if op == "vstore" then 1 else 0) r b d)
+      | "vadd32m" => do
+          let r ← k 0; let a ← k 1; let (b, d) ← memArg 2
+          asm (vRM 1 1 1 0xFE r a b d)
+      | "vsrl32" | "vsll32" | "vsrl64" | "vsll64" => do
+          let r ← k 0; let a ← k 1
+          let n ← match ys[2]! with
+            | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: shift must be a literal"
+            | _ => fail s!"{c}: shift must be a literal"
+          let (opc, ext) := match op with
+            | "vsrl32" => (0x72, 2) | "vsll32" => (0x72, 6) | "vsrl64" => (0x73, 2) | _ => (0x73, 6)
+          asm (vShiftI opc ext r a n)
+      | _ => do
+          let r ← k 0; let a ← k 1; let b ← k 2
+          let (mm, opc) := match op with
+            | "vadd32" => (1, 0xFE) | "vadd64" => (1, 0xD4) | "vxor" => (1, 0xEF) | "vand" => (1, 0xDB)
+            | "vor" => (1, 0xEB) | "vandn" => (1, 0xDF) | _ => (2, 0x00)   -- vshufb
+          asm (vRRR mm 1 1 opc r a b)
+      argVar f ys tokI rax
+      return true
   | "bswap32" => do argVar f ys 0 rax; asm (bswap32 rax); return true
   | "bswap64" => do argVar f ys 0 rax; asm (bswap64 rax); return true
   | "rotr32" | "rotr64" => do
