@@ -547,7 +547,7 @@ partial def advance (hv i lim w : UInt64) : UInt64 :=
     if b == 0 then after b i else advance hv (i + 1) lim b
 
 def onCrypto (c s off data n w : UInt64) : UInt64 :=
-  if s > 1 || off + n > 0x10000 then w else
+  if s > 1 || off > 0x10000 || n > 0x10000 || off + n > 0x10000 then w else
     let w := CU.copy (c + CRX s + off) data n w
     let w := CU.fill (c + HAVE s + off) 1 n w
     let g := ld c (F_CONTIG + 8 * s) w
@@ -555,7 +555,7 @@ def onCrypto (c s off data n w : UInt64) : UInt64 :=
     st c (F_CONTIG + 8 * s) g2 g2
 
 def onStream (c off data n fin w : UInt64) : UInt64 :=
-  if off + n > 0x100000 then w else
+  if off > 0x100000 || n > 0x100000 || off + n > 0x100000 then w else
     let w := CU.copy (c + SRX + off) data n w
     let w := CU.fill (c + SRXH + off) 1 n w
     let w := if fin == 1 then st c F_SRXFIN (off + n + 1) w else w
@@ -591,8 +591,13 @@ def ackOne (c pn w : UInt64) : UInt64 :=
     let w := st c F_ACKED_BYTES (ab + (lf &&& 0xffffffff)) ab
     if lf >>> 63 == 1 then st c F_FINACKED 1 w else w
 
-partial def ackSpan (c lo hi w : UInt64) : UInt64 :=
-  if lo > hi then w else ackSpan c (lo + 1) hi (ackOne c lo w)
+partial def ackSpanGo (c lo hi w : UInt64) : UInt64 :=
+  if lo > hi then w else ackSpanGo c (lo + 1) hi (ackOne c lo w)
+/-- ack [lo, hi], clamped to packet numbers actually sent (a hostile peer cannot force work) -/
+def ackSpan (c lo hi w : UInt64) : UInt64 :=
+  let np := ld c (F_PN + 16) w
+  if np == 0 || lo >= np || hi < lo then after np w else
+    ackSpanGo c lo (if hi >= np then np - 1 else hi) np
 
 /-- packet-threshold loss detection (kPacketThreshold = 3) and floor advance -/
 partial def detectLoss (c pn lim w : UInt64) : UInt64 :=
@@ -645,6 +650,7 @@ def onAck (c s p typ w : UInt64) : UInt64 :=
   let fr := getVar p p
   let p := p + vlen p fr
   let lo := largest - fr
+  let cnt := if cnt > 256 then 256 else cnt
   let dbg := ld c F_DBG p
   let w := if dbg != 0 && s == 2 then
       let w := writeStr 1 "ack largest=" dbg
@@ -672,7 +678,8 @@ def onAck (c s p typ w : UInt64) : UInt64 :=
   let p := after w p
   let w := if s == 2 then
       let la := ld c F_LACKED p
-      let w := if largest + 1 > la then
+      let np := ld c (F_PN + 16) la
+      let w := if largest + 1 > la && largest < np then
           -- RTT sample from the newly largest acked packet
           let tsent := load64 (ent c largest + 24) la
           let tn := now c tsent
@@ -682,7 +689,7 @@ def onAck (c s p typ w : UInt64) : UInt64 :=
           let w := st c F_SRTT ns srtt
           let w := st c F_PTO (tn + 2 * ns + 20000000) w
           st c F_LACKED (largest + 1) w
-        else after la p
+        else after np p
       let fl := ld c F_FLOOR w
       let w := ackSpan c (if lo < fl then fl else lo) largest fl
       let w := st c F_PTON 0 w
@@ -714,6 +721,7 @@ partial def frames (c s p endp ae w : UInt64) : UInt64 :=
     let q := q + vlen q off
     let n := getVar q q
     let q := q + vlen q n
+    if q > endp || n > endp - q then after n 3 else
     let w := onCrypto c s off q n n
     frames c s (q + n) endp 1 w
   else if t >= 8 && t <= 15 then
@@ -721,8 +729,9 @@ partial def frames (c s p endp ae w : UInt64) : UInt64 :=
     let q := q + vlen q id
     let off := if t &&& 4 != 0 then getVar q q else 0
     let q := if t &&& 4 != 0 then q + vlen q off else q
-    let n := if t &&& 2 != 0 then getVar q q else endp - q
+    let n := if t &&& 2 != 0 then getVar q q else (if q > endp then 0 else endp - q)
     let q := if t &&& 2 != 0 then q + vlen q n else q
+    if q > endp || n > endp - q then after n 3 else
     let w := onStream c off q n (t &&& 1) n
     frames c s (q + n) endp 1 w
   else if t == 0x1e then
