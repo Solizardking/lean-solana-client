@@ -335,8 +335,8 @@ def emitFn (n : Name) : CG Unit := do
 
 def leStr (n w : Nat) : List UInt8 := (List.range w).map fun i => ((n >>> (8*i)) % 256).toUInt8
 
-/-- Whole-program compile starting at `LscRt.start`. Returns flat image (code+data) and entry offset 0. -/
-def compileProgram (decls : Array Decl) (globalsSize : Nat := 65536) (useRA : Bool := true) : Except String (ByteArray × Array (Nat × Name)) := do
+/-- Returns (text image, symbols). The image is followed by a page-aligned RW bss of `globalsSize`. -/
+def compileProgram (decls : Array Decl) (hdr : Nat) (useRA : Bool := true) : Except String (ByteArray × Array (Nat × Name)) := do
   let m : Std.HashMap Name Decl := decls.foldl (fun m d => m.insert d.name d) {}
   let prog : CG Unit := do
     let g ← asm newLabel
@@ -358,10 +358,10 @@ def compileProgram (decls : Array Decl) (globalsSize : Nat := 65536) (useRA : Bo
         le64 (s.utf8ByteSize + 1); le64 (s.utf8ByteSize + 1); le64 s.length
         for b in s.toUTF8.toList do byte b.toNat
         byte 0
+    -- RW data segment starts on a fresh page (file offset ≡ vaddr mod 4096); globals are bss.
     asm do
-      while (← pos) % 64 != 0 do byte 0
+      while ((← pos) + hdr) % 4096 != 0 do byte 0
       bind g
-      for _ in [0:globalsSize] do byte 0
   let (_, s) ← (prog.run m).run { useRA }
   let img ← X64.resolve s.asm
   let syms := s.funLabels.toArray.filterMap fun (n, l) => (s.asm.labels.get? l).map (·, n)

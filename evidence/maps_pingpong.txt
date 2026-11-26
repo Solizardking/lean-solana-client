@@ -1,0 +1,9 @@
+00400000-00404000 r-xp 00000000 fe:10 2916128                            /workspace/lean-solana-client/out/pingpong
+00404000-00414000 rw-p 00000000 00:00 0 
+7f6d1ec00000-7f6d1fc00000 rw-p 00000000 00:00 0 
+7f6d1fc00000-7f711fc00000 rw-p 00000000 00:00 0 
+7f711fc98000-7f711fcd8000 rw-s 00000000 00:01 1143271                    /dev/zero (deleted)
+7f711fcd8000-7f711fcdc000 r--p 00000000 00:00 0                          [vvar]
+7f711fcdc000-7f711fcde000 r-xp 00000000 00:00 0                          [vdso]
+7ffe4c971000-7ffe4c992000 rw-p 00000000 00:00 0                          [stack]
+ffffffffff600000-ffffffffff601000 --xp 00000000 00:00 0                  [vsyscall]
