@@ -126,7 +126,7 @@ def sysRegs : Array Reg := #[rdi, rsi, rdx, r10, r8, r9]
 /-- Generic syscall: `vals[i]` leaves syscall arg i in rax. Allocated registers that the syscall
     ABI overwrites (rdi rsi r8 r9 r10) are saved to the frame and restored; rax = result. -/
 def emitSyscallWith (f : FnCtx) (nr : Nat) (vals : Array (CG Unit)) : CG Unit := do
-  let clob := f.used.filter (fun r => sysRegs.contains r)
+  let clob := Lsc.RA.allocatable.filter (fun r => sysRegs.contains r)
   for r in clob do asm (storeQ rbp (f.sysBase - 8 * (r : Int)) r)
   for v in vals do v; asm (push rax)
   for i in (List.range vals.size).reverse do asm (pop sysRegs[i]!)
@@ -135,7 +135,7 @@ def emitSyscallWith (f : FnCtx) (nr : Nat) (vals : Array (CG Unit)) : CG Unit :=
 
 def emitSyscall (f : FnCtx) (ys : Array Arg) : CG Unit := do
   -- syscall6 n a1..a6 w : number may be dynamic
-  let clob := f.used.filter (fun r => sysRegs.contains r)
+  let clob := Lsc.RA.allocatable.filter (fun r => sysRegs.contains r)
   for r in clob do asm (storeQ rbp (f.sysBase - 8 * (r : Int)) r)
   for i in [1:7] do argVar f ys i rax; asm (push rax)
   argVar f ys 0 rax; asm (movRR r11 rax)
@@ -319,8 +319,9 @@ def emitFn (n : Name) : CG Unit := do
   let used0 := Lsc.RA.allocatable.filter (fun r => homes.toList.any (·.2 == r))
   -- syscall argument setup overwrites rdi rsi r8 r9 r10: those are callee-saved in our ABI,
   -- so a function containing a syscall must preserve them for its caller too.
-  let saveSet := if hasSyscall body then
-      Lsc.RA.allocatable.filter (fun r => used0.contains r || [6,7,8,9,10].contains r) else used0
+  -- (syscall sites save/restore every allocatable register the syscall ABI overwrites, so a
+  --  function only needs to preserve the registers it allocates)
+  let saveSet := used0
   let mv := maxVarBody body + xs.foldl (fun m p => max m p.x.idx) 0 + 1
   let saveBase : Int := -8 * (mv : Int)            -- slots for r = 0..15 below var slots
   let sysBase : Int := saveBase - 8 * 16
