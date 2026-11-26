@@ -1,6 +1,6 @@
 # Lean Solana client: feasibility brief
 
-*Researched Thu Nov 26, 2026 (ET). Nothing has been built or tested on the box. There is no Lean toolchain installed there, only gcc.*
+*Feasibility research from Nov 26, 2026, written before any code existed. Several assumptions here (a C/asm stub layer, `lean -c` + gcc) were later dropped in favour of a pure-Lean own emitter with compiler intrinsics; see the README's design rules.*
 
 ## Verdict
 **Possible for a narrow client, hard for a full one. "Easy" is the wrong premise.** A dependency-free Lean→machine path and futex IPC are both proven, buildable patterns. The real cost is everything a Solana node has to speak and verify: QUIC/TLS 1.3, ed25519 at line rate, shreds/erasure coding, the SVM and the accounts DB. The custom compiler doesn't make any of that smaller.
@@ -18,7 +18,7 @@
 - **Freestanding already works.** In [unbalancedparentheses/lean4-baremetal](https://github.com/unbalancedparentheses/lean4-baremetal), about 3,200 lines of C/asm replace the runtime: a slab allocator, refcounting, a minimal libc, a trap on GMP overflow, and no-op thread stubs. It runs `lean -c` output with `-ffreestanding -nostdlib` on bare RISC-V and includes a SHA-256 proven equal to its spec. [dennj/solana-lean](https://github.com/dennj/solana-lean) ships a freestanding runtime whose ABI mirrors `lean.h`, plus adapters for SBF, WASI and bare metal. Missing runtime symbols trap loudly. There is also the [cluck](https://posix4e.github.io/cluck/) Lean unikernel and an [ESP32 port](https://kuruczgy.com/blog/2024/07/31/lean-esp32/).
 - **Conclusion:** a "closed world of pure Lean plus syscall stubs" is doable today. Two ways to get there:
   - **(a) Cheap:** keep `EmitC`, swap in a freestanding runtime, and write `_start` plus raw-syscall `@[extern]` stubs.
-  - **(b) The "own compiler" dev described:** a new emitter from impure LCNF/IR straight to x86-64 asm/ELF. This removes the C compiler from the trusted path. It is weeks of work, not days, and gives up gcc/clang's register allocation and autovectorization.
+  - **(b) The "own compiler" from the thesis:** a new emitter from impure LCNF/IR straight to x86-64 asm/ELF. This removes the C compiler from the trusted path. It is weeks of work, not days, and gives up gcc/clang's register allocation and autovectorization.
 
   Note that (b) still needs a runtime (allocator, RC, closures). That runtime just ends up written in your own asm or C instead of `libleanrt`.
 
@@ -53,7 +53,7 @@ Facts that shape the MVP:
 - **Agave is moving the same way.** The external scheduler uses **shaq** SPSC/MPMC shared-memory queues plus the **rts-alloc** shared slab allocator, with the fds passed over `SCM_RIGHTS` ([agave-scheduler-bindings](https://docs.rs/agave-scheduler-bindings/latest/agave_scheduler_bindings/), [rts-alloc](https://github.com/anza-xyz/rts-alloc)).
 - **Where a futex fits.** Use a raw `futex(FUTEX_WAIT/WAKE)` on a 32-bit word in a `memfd`/hugetlb mapping shared across processes. Leave out `FUTEX_PRIVATE_FLAG`, because private futexes are per-process. Each queue is SPSC: a head and a tail on separate cache lines, plus a "waiting" flag. The consumer spins N iterations, then sets `waiting=1`, re-checks, and calls `FUTEX_WAIT` on the tail. The producer calls `FUTEX_WAKE` only if `waiting==1`. That gives Firedancer-style polling under load and zero CPU when idle. It needs about 40 lines of asm/C and no libc: syscall 202 on x86-64.
 - **Constraints:**
-  - Linux-only. `futex2`/`futex_waitv` needs ≥5.16; the box runs 6.12.
+  - Linux-only. `futex2`/`futex_waitv` needs ≥5.16; the test machine runs 6.12.
   - Lean has no atomics or memory-ordering primitives, so head/tail loads/stores and the futex call must be `@[extern]` stubs. That is the first unavoidable non-Lean code, about 6 functions.
   - Lean's RC objects can't live in shared memory. Queues must carry raw bytes or offsets (`ByteArray` copies, or `USize` offsets into an mmap'd region), the way Firedancer passes chunk indices.
 
@@ -101,7 +101,7 @@ Processes (each a static ELF, shared memfd/hugetlb workspace, SPSC rings + futex
 
 ## Next experiment (≤1–2 days)
 **Spike: "zero-dependency Lean ping-pong over a futex ring."**
-1. Install elan and Lean 4.30+ on the box. Write `Ring.lean` with `@[extern]` decls: `shm_open_memfd`, `mmap`, `load_acquire_u32`, `store_release_u32`, `futex_wait`, `futex_wake`, `write`, `exit`.
+1. Install elan and Lean 4.30+. Write `Ring.lean` with `@[extern]` decls: `shm_open_memfd`, `mmap`, `load_acquire_u32`, `store_release_u32`, `futex_wait`, `futex_wake`, `write`, `exit`.
 2. Write `stubs.S`/`stubs.c` with raw `syscall` instructions only and no libc.
 3. Vendor a freestanding runtime: start from lean4-baremetal `runtime/` and retarget its platform layer to Linux syscalls instead of UART.
 4. Build two static ELFs (producer and consumer) with `lean -c` and `gcc -ffreestanding -nostdlib -static`. Check `readelf -d` shows no NEEDED entries.
@@ -110,7 +110,9 @@ Processes (each a static ELF, shared memfd/hugetlb workspace, SPSC rings + futex
 
 **Success:** a static, libc-free Lean IPC pair with measured latency, plus a list of exactly which runtime symbols had to be stubbed. That list becomes the spec for the custom emitter in path b.
 
-## Open questions for dev
+## Open questions at the time
+*Since resolved: tier A first, own emitter first (no `EmitC`/gcc in the product), and no asm/C layer: syscalls, atomics and SIMD are compiler intrinsics.*
+
 1. **Scope:** a submit-only client (tier A), or do you want to follow or replay chain state (B/C)? This changes the effort by about 100×.
 2. **Is "no dependencies" about the C compiler too?** Should `EmitC` plus gcc `-nostdlib` be allowed for v0, with the own Lean→x86 emitter as phase 2? Or must the emitter come first?
 3. **Where may non-Lean code live?** Is a small asm stub layer (syscalls, atomics, maybe SIMD crypto kernels) acceptable, or should those become compiler intrinsics in the custom backend?

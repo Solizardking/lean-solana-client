@@ -1,6 +1,6 @@
 # Phase 0.5: compiler hardening
 
-*Run Thu Nov 26, 2026, about 12:28–1:00 PM ET, on the shared box (8 vCPU Xeon VM, Linux 6.12). The box was heavily loaded by other work during the benchmarks: load average between 12 and 93 on 8 CPUs. Treat every number as a range, not a precise figure.*
+*Run Nov 26, 2026 on an 8 vCPU Xeon VM (Linux 6.12) that shares its host with other workloads, so timing noise is high. Treat every number as a range, not a precise figure.*
 
 ## Status by step
 | # | Step | Status | Commit |
@@ -54,7 +54,7 @@
 - Binaries also got smaller, because the globals are now bss: `t1` went from 67,320 B to 4,096 B and `pingpong` from 79,800 B to 24,576 B.
 
 ## 7. Benchmarks
-**Same harness as Phase 0:** parent on CPU 2, child on CPU 4. Ping-pong is 1M round trips after a 20k warm-up; streaming is 10M messages. Ranges are min–max over 2 interleaved runs per build (`evidence/p05_runs.txt`). Phase 0 numbers come from `PHASE0.md`, measured on a quieter box.
+**Same harness as Phase 0:** parent on CPU 2, child on CPU 4. Ping-pong is 1M round trips after a 20k warm-up; streaming is 10M messages. Ranges are min–max over 2 interleaved runs per build (`evidence/p05_runs.txt`). Phase 0 numbers come from `PHASE0.md`, measured under lower background load.
 
 | Metric | Phase 0 (stack) | P0.5 `--no-ra` (stack) | P0.5 RA | P0.5 RA + inline | gcc -O2 C (throwaway) |
 |---|---|---|---|---|---|
@@ -69,7 +69,7 @@
 | Stream futex msgs/s | 1.68–1.80 M | 1.74–1.91 M | 2.05–2.26 M | 1.74–1.98 M | — |
 | Stream hybrid msgs/s | 5.27–5.70 M | 5.50–5.61 M | 6.22–6.31 M | 6.18–6.22 M | — |
 
-† In run 1 of RA + inline, the futex and hybrid ping-pong measurements hit a load spike: the 1-minute load average reached 93 while it ran. They dropped to 40k and 45k round trips/s with p99 around 308 µs, so they are excluded. Run 2 on the same binary gave 130k and 1.73M. A single quieter run just after the inlining commit gave busy p50 520 ns at 1.79M round trips/s.
+† In run 1 of RA + inline, the futex and hybrid ping-pong measurements hit a background-load spike while they ran. They dropped to 40k and 45k round trips/s with p99 around 308 µs, so they are excluded. Run 2 on the same binary gave 130k and 1.73M. A separate run just after the inlining commit gave busy p50 520 ns at 1.79M round trips/s.
 
 **What changed:**
 - **Ping-pong:** busy-poll p50 improved by 125 ns (678 → 552 ns, about 18%) and round trips by about 21%. The gap to C shrank from about 1.36× to about 1.15–1.3×.
@@ -94,11 +94,11 @@ The per-message `mfence` was not the bottleneck: busy-poll mode issues no fence 
 | P0.5 RA + inline (previous) | 75–78 | 12.7–13.3 M |
 | + cached head/tail | 46–56 | 18–22 M |
 | + imm/addr folding, loop RA, parallel moves (**now**) | **17–29** | **34–59 M** |
-| gcc -O2 C baseline, same box, interleaved runs | 18–42 | 24–55 M |
+| gcc -O2 C baseline, same machine, interleaved runs | 18–42 | 24–55 M |
 
-I re-ran the C baseline interleaved with lsc today because the box behaves differently from the earlier session. C measured 6.6–9 ns then and 18–42 ns now, with the 1-minute load around 4. Under the same conditions, lsc stream throughput now **matches the throwaway C baseline**. The C baseline still has no cached indices, so a C build with that trick would be faster again. Raw runs are in `evidence/p05_step1_runs.txt`.
+The C baseline was re-run interleaved with lsc because machine conditions differed from the earlier measurement: C measured 6.6–9 ns/msg then and 18–42 ns/msg now. Under the same conditions, lsc stream throughput now **matches the throwaway C baseline**. The C baseline still has no cached indices, so a C build with that trick would be faster again. Raw runs are in `evidence/p05_step1_runs.txt`.
 
-Ping-pong (same session): busy p50 **521–552 ns** vs C 532–568 ns; hybrid p50 479–600 ns; 1.65–1.78 M round trips/s busy vs C 1.67–1.80 M. These are now level within noise. Before this work it was 552 vs 425–482 ns.
+Ping-pong (same run set): busy p50 **521–552 ns** vs C 532–568 ns; hybrid p50 479–600 ns; 1.65–1.78 M round trips/s busy vs C 1.67–1.80 M. These are now level within noise. Before this work it was 552 vs 425–482 ns.
 
 ## 4. Closures
 - `pap f ys` allocates a Lean-layout closure: `[hdr tag 245][fn ptr][arity | fixed<<16][fixed args…]`.

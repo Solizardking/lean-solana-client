@@ -1,6 +1,6 @@
 # Phase 0: Lean → own x86-64 backend → static ELF, plus a futex SPSC ring
 
-*Run Thu Nov 26, 2026, about 12:05–12:30 PM ET, on the shared box: 8 vCPU Intel Xeon VM, 1 thread per core, Linux 6.12.113. Local git only (commit `e7bc28d`). No GitHub repo, no network client, no mainnet, no secrets.*
+*Run Nov 26, 2026 on an 8 vCPU Intel Xeon VM (1 thread per core, Linux 6.12.113), commit `e7bc28d`. No network client, no mainnet, no secrets.*
 
 ## Result
 **Phase 0 is done.** A Lean program goes through the stock Lean 4.36.0 frontend to `Lean.IR` decls. **`lsc`** is a new backend written in Lean, about 520 lines. It turns those decls into x86-64 machine code and writes a static ELF. No C backend, no gcc/clang/as/ld and no libc are anywhere in the output path. The spike is two processes created with `clone` that share an mmap with two SPSC rings, using atomics and `mfence` plus futex wait/wake. It runs 1,000,000 ping-pongs with **0 bad replies** in every mode.
@@ -42,7 +42,7 @@
   There is no `brk`, no `arch_prctl`/TLS setup and no loader activity.
 
 ## Measured numbers (`./out/pingpong`)
-**Setup:** parent pinned to CPU 2, child to CPU 4. Ping-pong uses N = 1,000,000 round trips after a 20k warm-up. RTT is measured per round trip with `lfence; rdtsc` and converted to ns against `CLOCK_MONOTONIC` over the run. Histogram buckets are 1 TSC tick wide and cap at about 437 µs, so a max reading of 436,9xx ns means "≥ cap". There were 3 runs: one in the first build session, plus the 2 in `evidence/runs.txt`.
+**Setup:** parent pinned to CPU 2, child to CPU 4. Ping-pong uses N = 1,000,000 round trips after a 20k warm-up. RTT is measured per round trip with `lfence; rdtsc` and converted to ns against `CLOCK_MONOTONIC` over the run. Histogram buckets are 1 TSC tick wide and cap at about 437 µs, so a max reading of 436,9xx ns means "≥ cap". There were 3 runs: one during the first build, plus the 2 in `evidence/runs.txt`.
 
 | Mode | RTT p50 | p99 | p99.9 | Round trips/s |
 |---|---|---|---|---|

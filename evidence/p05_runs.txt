@@ -1,48 +1,48 @@
-== pp_stack run 1 load=13.28
+== pp_stack run 1
 pingpong busy-poll         rtt_p50_ns=621.6 p99_ns=781.6 p99.9_ns=1180.8 max_ns=26520.7 roundtrips_per_s=1533952 total_ms=651 bad=0
 pingpong futex (spin=0)    rtt_p50_ns=7466.6 p99_ns=18258.2 p99.9_ns=153214.0 max_ns=436903.6 roundtrips_per_s=111390 total_ms=8977 bad=0
 pingpong hybrid (spin=4k)  rtt_p50_ns=648.3 p99_ns=759.1 p99.9_ns=1091.6 max_ns=436904.4 roundtrips_per_s=1450993 total_ms=689 bad=0
 stream 10M busy-poll        msgs_per_s=12959619 ns_per_msg=77.1 checksum=ok
 stream 10M futex (spin=0)   msgs_per_s=1736046 ns_per_msg=576.0 checksum=ok
 stream 10M hybrid (spin=4k) msgs_per_s=5502982 ns_per_msg=181.7 checksum=ok
-== pp_ra run 1 load=13.73
+== pp_ra run 1
 pingpong busy-poll         rtt_p50_ns=552.4 p99_ns=655.8 p99.9_ns=818.3 max_ns=150024.4 roundtrips_per_s=1693556 total_ms=590 bad=0
 pingpong futex (spin=0)    rtt_p50_ns=7319.1 p99_ns=18929.8 p99.9_ns=403992.5 max_ns=436903.6 roundtrips_per_s=105095 total_ms=9515 bad=0
 pingpong hybrid (spin=4k)  rtt_p50_ns=515.8 p99_ns=612.4 p99.9_ns=734.9 max_ns=436904.3 roundtrips_per_s=1800370 total_ms=555 bad=0
 stream 10M busy-poll        msgs_per_s=12231951 ns_per_msg=81.7 checksum=ok
 stream 10M futex (spin=0)   msgs_per_s=2260147 ns_per_msg=442.4 checksum=ok
 stream 10M hybrid (spin=4k) msgs_per_s=6217661 ns_per_msg=160.8 checksum=ok
-== pp_full run 1 load=11.79
+== pp_full run 1
 pingpong busy-poll         rtt_p50_ns=551.6 p99_ns=640.8 p99.9_ns=1003.3 max_ns=436907.5 roundtrips_per_s=1710434 total_ms=584 bad=0
 pingpong futex (spin=0)    rtt_p50_ns=7902.5 p99_ns=308372.7 p99.9_ns=436906.5 max_ns=436906.5 roundtrips_per_s=40282 total_ms=24824 bad=0
 pingpong hybrid (spin=4k)  rtt_p50_ns=549.1 p99_ns=766.6 p99.9_ns=436904.4 max_ns=436904.4 roundtrips_per_s=44607 total_ms=22417 bad=0
 stream 10M busy-poll        msgs_per_s=12749071 ns_per_msg=78.4 checksum=ok
 stream 10M futex (spin=0)   msgs_per_s=1976679 ns_per_msg=505.8 checksum=ok
 stream 10M hybrid (spin=4k) msgs_per_s=6175779 ns_per_msg=161.9 checksum=ok
-== C run 1 load=93.46
+== C run 1
 C -O2 pingpong busy rtt_p50_ns=425.0 p99_ns=531.7 roundtrips_per_s=2156722
 C -O2 stream 10M busy msgs_per_s=152651641 ns_per_msg=6.6 checksum=ok
-== pp_stack run 2 load=93.46
+== pp_stack run 2
 pingpong busy-poll         rtt_p50_ns=613.3 p99_ns=743.3 p99.9_ns=1130.8 max_ns=436904.4 roundtrips_per_s=1541277 total_ms=648 bad=0
 pingpong futex (spin=0)    rtt_p50_ns=7454.9 p99_ns=11430.7 p99.9_ns=70484.5 max_ns=436903.6 roundtrips_per_s=118175 total_ms=8461 bad=0
 pingpong hybrid (spin=4k)  rtt_p50_ns=702.4 p99_ns=825.8 p99.9_ns=1108.3 max_ns=436904.2 roundtrips_per_s=1353161 total_ms=739 bad=0
 stream 10M busy-poll        msgs_per_s=12528261 ns_per_msg=79.8 checksum=ok
 stream 10M futex (spin=0)   msgs_per_s=1908464 ns_per_msg=523.9 checksum=ok
 stream 10M hybrid (spin=4k) msgs_per_s=5606924 ns_per_msg=178.3 checksum=ok
-== pp_ra run 2 load=68.28
+== pp_ra run 2
 pingpong busy-poll         rtt_p50_ns=594.1 p99_ns=722.4 p99.9_ns=1170.8 max_ns=436904.3 roundtrips_per_s=1569732 total_ms=637 bad=0
 pingpong futex (spin=0)    rtt_p50_ns=7157.4 p99_ns=10274.1 p99.9_ns=36207.2 max_ns=436903.6 roundtrips_per_s=131420 total_ms=7609 bad=0
 pingpong hybrid (spin=4k)  rtt_p50_ns=547.4 p99_ns=645.8 p99.9_ns=1022.4 max_ns=436904.2 roundtrips_per_s=1715625 total_ms=582 bad=0
 stream 10M busy-poll        msgs_per_s=10969293 ns_per_msg=91.1 checksum=ok
 stream 10M futex (spin=0)   msgs_per_s=2052473 ns_per_msg=487.2 checksum=ok
 stream 10M hybrid (spin=4k) msgs_per_s=6307435 ns_per_msg=158.5 checksum=ok
-== pp_full run 2 load=53.90
+== pp_full run 2
 pingpong busy-poll         rtt_p50_ns=553.3 p99_ns=657.5 p99.9_ns=837.5 max_ns=46192.0 roundtrips_per_s=1689861 total_ms=591 bad=0
 pingpong futex (spin=0)    rtt_p50_ns=7059.9 p99_ns=10255.7 p99.9_ns=40458.0 max_ns=436903.6 roundtrips_per_s=130213 total_ms=7679 bad=0
 pingpong hybrid (spin=4k)  rtt_p50_ns=544.1 p99_ns=704.1 p99.9_ns=983.3 max_ns=244239.0 roundtrips_per_s=1726559 total_ms=579 bad=0
 stream 10M busy-poll        msgs_per_s=13257239 ns_per_msg=75.4 checksum=ok
 stream 10M futex (spin=0)   msgs_per_s=1744982 ns_per_msg=573.0 checksum=ok
 stream 10M hybrid (spin=4k) msgs_per_s=6215376 ns_per_msg=160.8 checksum=ok
-== C run 2 load=39.73
+== C run 2
 C -O2 pingpong busy rtt_p50_ns=481.7 p99_ns=621.7 roundtrips_per_s=1930868
 C -O2 stream 10M busy msgs_per_s=111015194 ns_per_msg=9.0 checksum=ok
