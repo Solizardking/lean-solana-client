@@ -1,2 +1,8 @@
 .lake/
 out/
+build/
+*.o
+*.olean
+*.ilean
+*.map
+/tmp/
