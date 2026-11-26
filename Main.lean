@@ -33,6 +33,7 @@ where
     if check && e1.size + e2.size > 0 then
       for e in e1 ++ e2 do IO.eprintln s!"lsc: effect-safety: {e}"
       return 2
+    let decls := Lsc.addBoxedWrappers env decls
     let decls := if useInline then Lsc.Inline.run decls else decls
     match Lsc.CG.compileProgram decls Lsc.Elf.hdrSize (useRA := useRA) with
     | .error e => IO.eprintln s!"lsc: {e}"; return 1

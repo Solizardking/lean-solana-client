@@ -113,6 +113,9 @@ def jcc (cc : Nat) (l : Nat) : AsmM Unit := do bytes [0x0F, 0x80 + cc]; rel32To 
 def jmp (l : Nat) : AsmM Unit := do byte 0xE9; rel32To l
 def call (l : Nat) : AsmM Unit := do byte 0xE8; rel32To l
 def ret : AsmM Unit := byte 0xC3
+/-- call *r -/
+def callR (r : Reg) : AsmM Unit := bytes [rex false 0 0 r, 0xFF, modrm 3 2 r]
+def ccA := 7
 def push (r : Reg) : AsmM Unit := do
   if r ≥ 8 then byte 0x41
   byte (0x50 + r % 8)

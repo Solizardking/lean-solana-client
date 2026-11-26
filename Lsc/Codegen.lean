@@ -51,6 +51,8 @@ def asm (x : AsmM α) : CG α := do
 
 def fail (msg : String) : CG α := throw msg
 
+def applyName : Name := `_lsc.apply
+
 def funLabel (n : Name) : CG Nat := do
   match (← get).funLabels.get? n with
   | some l => return l
@@ -261,8 +263,24 @@ def lowerExpr (f : FnCtx) (ty : IRType) : IR.Expr → CG Unit
       | .uint64 | .usize => asm (loadQ rax rax 8)
       | _ => asm (shrI rax 1)
   | .isShared _ => asm (movRI rax 1)
-  | .pap c _ => fail s!"closures (pap {c}) unsupported"
-  | .ap _ _ => fail "closure application unsupported"
+  | .pap c ys => do
+      -- closure object (Lean layout): [hdr tag=245][fn ptr][arity | fixed<<16][fixed args...]
+      let some d := (← read).get? c | fail s!"pap of unknown `{c}`"
+      let ar := d.params.size
+      let l ← funLabel c
+      allocObj (24 + 8 * ys.size)
+      asm do movRI rcx (1 ||| (245 <<< 56)); storeQ rax 0 rcx
+      asm do leaRip rcx l; storeQ rax 8 rcx
+      asm do movRI rcx (ar ||| (ys.size <<< 16)); storeQ rax 16 rcx
+      for j in [0:ys.size] do
+        loadArg f rcx ys[j]!; asm (storeQ rax (24 + 8 * j) rcx)
+  | .ap x ys => do
+      -- apply(clo, n, a0..a(n-1)) : backend-emitted generic apply (under/exact/over-application)
+      let l ← funLabel applyName
+      pushArgs f ys
+      asm (do movRI rax ys.size; push rax)
+      loadVar f rax x; asm (push rax)
+      asm (call l); asm (addRI rsp (8 * (ys.size + 2)))
 
 /-- Parallel move `dsts := ys`. Moves whose destination is not read by any pending move are
     emitted directly (reg/stack → reg/stack via rax); if only a cycle remains, the rest goes
@@ -362,7 +380,71 @@ partial def hasSyscall : FnBody → Bool
   | .ret _ | .jmp .. | .unreachable => false
   | b => hasSyscall b.body
 
+/-- Generic closure application, emitted by the backend (the analogue of lean_apply_n).
+    Stack: [rbp+16]=closure, [rbp+24]=n, [rbp+32+8i]=arg i. Uses rbx r12-r15 (saved). -/
+def emitApply : CG Unit := do
+  let l ← funLabel applyName
+  let al ← funLabel `LscRt.alloc
+  let under ← asm newLabel; let fin ← asm newLabel
+  asm do
+    bind l; push rbp; movRR rbp rsp
+    push rbx; push 12; push 13; push 14; push 15
+    loadQ rbx rbp 16; loadQ 12 rbp 24
+    loadQ rax rbx 16; movRR 13 rax; andRI 13 0xffff          -- r13 = arity
+    movRR 14 rax; shrI 14 16; andRI 14 0xffff                 -- r14 = fixed
+    movRR rcx 14; addRR rcx 12; cmpRR rcx 13; jcc ccB under   -- fixed+n < arity
+    -- saturated / over: k = arity - fixed args from the call site
+    movRR 15 13; subRR 15 14
+    let l1 ← newLabel; let d1 ← newLabel
+    movRR rcx 15
+    bind l1; testRR rcx rcx; jcc ccE d1; subRI rcx 1
+    movRR rax rcx; shlI rax 3; addRR rax rbp; loadQ rax rax 32; push rax; jmp l1
+    bind d1
+    let l2 ← newLabel; let d2 ← newLabel
+    movRR rcx 14
+    bind l2; testRR rcx rcx; jcc ccE d2; subRI rcx 1
+    movRR rax rcx; shlI rax 3; addRR rax rbx; loadQ rax rax 24; push rax; jmp l2
+    bind d2
+    loadQ rax rbx 8; callR rax
+    movRR rcx 13; shlI rcx 3; addRR rsp rcx
+    cmpRR 12 15; jcc ccE fin
+    -- over-application: apply(result, n-k, a[k..n))
+    movRR rbx rax
+    let l3 ← newLabel; let d3 ← newLabel
+    movRR rcx 12
+    bind l3; cmpRR rcx 15; jcc ccE d3; subRI rcx 1
+    movRR rax rcx; shlI rax 3; addRR rax rbp; loadQ rax rax 32; push rax; jmp l3
+    bind d3
+    movRR rax 12; subRR rax 15; push rax; push rbx; call l
+    movRR rcx 12; subRR rcx 15; addRI rcx 2; shlI rcx 3; addRR rsp rcx
+    jmp fin
+    bind under
+  -- under-application: new closure with fixed+n args
+  asm do
+    movRR rax 14; addRR rax 12; shlI rax 3; addRI rax 24; push rax; call al; addRI rsp 8
+    movRR 15 rax
+    movRI rcx (1 ||| (245 <<< 56)); storeQ 15 0 rcx
+    loadQ rcx rbx 8; storeQ 15 8 rcx
+    movRR rcx 14; addRR rcx 12; shlI rcx 16; orRR rcx 13; storeQ 15 16 rcx
+    let l4 ← newLabel; let d4 ← newLabel
+    movRI rcx 0
+    bind l4; cmpRR rcx 14; jcc ccE d4
+    movRR rax rcx; shlI rax 3; movRR rdx rax; addRR rax rbx; loadQ rax rax 24
+    addRR rdx 15; storeQ rdx 24 rax; addRI rcx 1; jmp l4
+    bind d4
+    let l5 ← newLabel; let d5 ← newLabel
+    movRI rcx 0
+    bind l5; cmpRR rcx 12; jcc ccE d5
+    movRR rax rcx; shlI rax 3; addRR rax rbp; loadQ rax rax 32
+    movRR rdx rcx; addRR rdx 14; shlI rdx 3; addRR rdx 15; storeQ rdx 24 rax
+    addRI rcx 1; jmp l5
+    bind d5
+    movRR rax 15
+    bind fin
+    pop 15; pop 14; pop 13; pop 12; pop rbx; pop rbp; ret
+
 def emitFn (n : Name) : CG Unit := do
+  if n == applyName then emitApply; return
   let some d := (← read).get? n | fail s!"unsupported callee `{n}` (no IR in this program)"
   let .fdecl _ xs _ body _ := d | fail s!"`{n}` is extern without lowering"
   let l ← funLabel n
