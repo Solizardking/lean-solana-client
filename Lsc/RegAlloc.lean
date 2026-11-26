@@ -80,7 +80,7 @@ partial def walk (self : Name) (nparams : Nat) : FnBody → LM Unit
   | .vdecl x _ (.fap c ys) (.ret (.var r)) =>
     if c == self && r == x && ys.size == nparams then do
       ys.forM argT; tick; modify fun s => { s with backEdge := true }
-    else do ys.forM argT; touch x.idx; tick
+    else do exprUses (.fap c ys); touch x.idx; tick
   | .vdecl x _ e b => do exprUses e; touch x.idx; tick; walk self nparams b
   | .jdecl j xs v b => do
       modify fun s => { s with jps := s.jps.insert j.idx xs }
