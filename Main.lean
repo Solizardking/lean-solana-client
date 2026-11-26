@@ -1,6 +1,7 @@
 import Lsc.Dump
 import Lsc.Codegen
 import Lsc.Elf
+import Lsc.Effects
 open Lean IR
 
 def readSources (fs : List String) : IO String := do
@@ -14,10 +15,21 @@ def main (args : List String) : IO UInt32 := do
     let decls ← Lsc.frontendIR (← readSources fs) "prog.lean"
     for d in decls do IO.println (format d)
     return 0
-  | "build" :: out :: fs =>
+  | "build" :: out :: fs => build out fs true
+  | "build-unchecked" :: out :: fs => build out fs false   -- for demonstrating the hazard only
+  | _ => IO.eprintln "usage: lsc dump <files..> | lsc build <out> <files..>"; return 1
+where
+  build (out : String) (fs : List String) (check : Bool) : IO UInt32 := do
     -- program = rt/Intrinsics.lean ++ user files ++ rt/Runtime.lean
     let src ← readSources (["rt/Intrinsics.lean"] ++ fs ++ ["rt/Runtime.lean"])
-    let decls ← Lsc.frontendIR src "prog.lean"
+    let (env, decls) ← Lsc.frontendEnv src "prog.lean"
+    let fdecls := decls.filterMap fun d => match d with | .fdecl f .. => some f | _ => none
+    let srcNames := fdecls.filter (fun n => !(n.toString.endsWith "._boxed"))
+    let e1 ← Lsc.Effects.checkLCNF env decls srcNames
+    let e2 := Lsc.Effects.checkIRDecls decls fdecls
+    if check && e1.size + e2.size > 0 then
+      for e in e1 ++ e2 do IO.eprintln s!"lsc: effect-safety: {e}"
+      return 2
     match Lsc.CG.compileProgram decls with
     | .error e => IO.eprintln s!"lsc: {e}"; return 1
     | .ok img =>
@@ -25,4 +37,3 @@ def main (args : List String) : IO UInt32 := do
       IO.Process.run { cmd := "chmod", args := #["+x", out] } |> discard
       IO.println s!"lsc: wrote {out} ({img.size + Lsc.Elf.hdrSize} bytes, {decls.size} IR decls in module)"
       return 0
-  | _ => IO.eprintln "usage: lsc dump <files..> | lsc build <out> <files..>"; return 1
