@@ -134,7 +134,105 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   | "toUInt16" => do argVar f ys 0 rax; asm (truncRax 16); return true
   | "toUInt32" => do argVar f ys 0 rax; asm (truncRax 32); return true
   | "toUInt64" | "toUSize" => do argVar f ys 0 rax; return true
+  | "toNat" => do   -- small Nat only (< 2^62); larger traps
+      argVar f ys 0 rax
+      asm do
+        let ok ← newLabel
+        movRR rcx rax; shrI rcx 62; testRR rcx rcx; jcc ccE ok; ud2; bind ok
+        shlI rax 1; orRI rax 1
+      return true
+  | "ofNat" => do argVar f ys 0 rax; asm (do shrI rax 1; truncRax w); return true
   | _ => return false
+
+/-- `Nat` as tagged small integers (2n+1, n < 2^62). Overflow into bignum traps (ud2):
+    lsc has no bignum runtime yet. -/
+def lowerNat (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
+  let .str (.str .anonymous "Nat") op := c | return false
+  let bin (k : AsmM Unit) : CG Bool := do argVar f ys 0 rax; argVar f ys 1 rcx; asm k; return true
+  let trapO : AsmM Unit := do let ok ← newLabel; jcc 1 ok; ud2; bind ok   -- jno ok
+  let untag2 : AsmM Unit := do shrI rax 1; shrI rcx 1
+  match op with
+  | "add" => bin do subRI rax 1; addRR rax rcx; trapO
+  | "sub" => bin do
+      let z ← newLabel; let e ← newLabel
+      cmpRR rax rcx; jcc ccB z; subRR rax rcx; orRI rax 1; jmp e
+      bind z; movRI rax 1; bind e
+  | "mul" => bin do untag2; imulRR rax rcx; trapO; addRR rax rax; trapO; orRI rax 1
+  | "div" => bin do
+      let z ← newLabel; let e ← newLabel
+      untag2; testRR rcx rcx; jcc ccE z; xorRR rdx rdx; divR rcx; jmp e
+      bind z; xorRR rax rax; bind e; shlI rax 1; orRI rax 1
+  | "mod" => bin do
+      let z ← newLabel
+      untag2; testRR rcx rcx; jcc ccE z; xorRR rdx rdx; divR rcx; movRR rax rdx
+      bind z; shlI rax 1; orRI rax 1
+  | "decEq" | "beq" => bin do cmpRR rax rcx; setccRax ccE
+  | "decLt" | "blt" => bin do cmpRR rax rcx; setccRax ccB
+  | "decLe" | "ble" => bin do cmpRR rax rcx; setccRax ccBE
+  | "land" => bin (andRR rax rcx)
+  | "lor" => bin (orRR rax rcx)
+  | "xor" => bin do xorRR rax rcx; orRI rax 1
+  | "shiftRight" => bin do untag2; shrCl rax; shlI rax 1; orRI rax 1
+  | "succ" => do argVar f ys 0 rax; asm (do addRI rax 2; trapO); return true
+  | "pred" => do
+      argVar f ys 0 rax
+      asm do let z ← newLabel; cmpRI rax 1; jcc ccE z; subRI rax 2; bind z
+      return true
+  | "toUInt64" | "toUSize" => do argVar f ys 0 rax; asm (shrI rax 1); return true
+  | "toUInt8" => do argVar f ys 0 rax; asm (do shrI rax 1; truncRax 8); return true
+  | "toUInt16" => do argVar f ys 0 rax; asm (do shrI rax 1; truncRax 16); return true
+  | "toUInt32" => do argVar f ys 0 rax; asm (do shrI rax 1; truncRax 32); return true
+  | _ => return false
+
+inductive AConv | raw | untag | const (n : Nat)
+
+/-- Array / ByteArray externs → Lean runtime (rt/Runtime.lean, `LscRt.arr*`).
+    (runtime fn, args as (source index | constant, conversion), retag result as Nat?) -/
+def arrayMap (c : Name) : Option (Name × List AConv × List (Option Nat) × Bool) :=
+  -- args: list of source positions (none ⇒ use the const in the parallel AConv)
+  let A := AConv.raw; let U := AConv.untag; let K := AConv.const
+  match c.toString with
+  | "Array.mkEmpty" | "Array.emptyWithCapacity" => some (`LscRt.arrMk, [K 8, U], [none, some 1], false)
+  | "Array.empty" => some (`LscRt.arrMk, [K 8, K 0], [none, none], false)
+  | "Array.push" => some (`LscRt.arrPush, [K 8, A, A], [none, some 1, some 2], false)
+  | "Array.size" => some (`LscRt.arrSize, [A], [some 1], true)
+  | "Array.usize" => some (`LscRt.arrSize, [A], [some 1], false)
+  | "Array.get!InternalBorrowed" | "Array.get!Internal" =>
+      some (`LscRt.arrGetD, [K 8, A, U, A], [none, some 2, some 3, some 1], false)
+  | "Array.getInternalBorrowed" | "Array.getInternal" =>
+      some (`LscRt.arrGet, [K 8, A, U], [none, some 1, some 2], false)
+  | "Array.uget" => some (`LscRt.arrGet, [K 8, A, A], [none, some 1, some 2], false)
+  | "Array.set!" | "Array.setIfInBounds" => some (`LscRt.arrSet, [K 8, A, U, A], [none, some 1, some 2, some 3], false)
+  | "Array.setInternal" | "Array.set" => some (`LscRt.arrSet, [K 8, A, U, A], [none, some 1, some 2, some 3], false)
+  | "Array.uset" => some (`LscRt.arrSet, [K 8, A, A, A], [none, some 1, some 2, some 3], false)
+  | "Array.pop" => some (`LscRt.arrPop, [K 8, A], [none, some 1], false)
+  | "ByteArray.mkEmpty" | "ByteArray.emptyWithCapacity" => some (`LscRt.arrMk, [K 1, U], [none, some 0], false)
+  | "ByteArray.empty" => some (`LscRt.arrMk, [K 1, K 0], [none, none], false)
+  | "ByteArray.push" => some (`LscRt.arrPush, [K 1, A, A], [none, some 0, some 1], false)
+  | "ByteArray.size" => some (`LscRt.arrSize, [A], [some 0], true)
+  | "ByteArray.usize" => some (`LscRt.arrSize, [A], [some 0], false)
+  | "ByteArray.get" => some (`LscRt.arrGet, [K 1, A, U], [none, some 0, some 1], false)
+  | "ByteArray.get!" => some (`LscRt.arrGetD, [K 1, A, U, K 0], [none, some 0, some 1, none], false)
+  | "ByteArray.uget" => some (`LscRt.arrGet, [K 1, A, A], [none, some 0, some 1], false)
+  | "ByteArray.set!" | "ByteArray.set" => some (`LscRt.arrSet, [K 1, A, U, A], [none, some 0, some 1, some 2], false)
+  | "ByteArray.uset" => some (`LscRt.arrSet, [K 1, A, A, A], [none, some 0, some 1, some 2], false)
+  | "ByteArray.pop" => some (`LscRt.arrPop, [K 1, A], [none, some 0], false)
+  | _ => none
+
+def lowerArray (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
+  let some (rt, convs, srcs, retag) := arrayMap c | return false
+  let l ← funLabel rt
+  let items := (convs.zip srcs).toArray
+  for (cv, src) in items.reverse do
+    match cv, src with
+    | .const n, _ => asm (movRI rax n)
+    | .untag, some i => do argVar f ys i rax; asm (shrI rax 1)
+    | _, some i => argVar f ys i rax
+    | _, none => asm (movRI rax 0)
+    asm (push rax)
+  asm (call l); asm (addRI rsp (8 * items.size))
+  if retag then asm (do shlI rax 1; orRI rax 1)
+  return true
 
 def sysRegs : Array Reg := #[rdi, rsi, rdx, r10, r8, r9]
 
@@ -237,10 +335,17 @@ def lowerExpr (f : FnCtx) (ty : IRType) : IR.Expr → CG Unit
   | .fap c ys => do
       if ← lowerBuiltin f c ys then return
       if ← lowerIntrinsic f c ys then return
+      if ← lowerNat f c ys then return
+      if ← lowerArray f c ys then return
       match (← read).get? c with
       | some (.fdecl ..) => callFn f c ys
       | some (.extern ..) => fail s!"extern `{c}` has no lsc lowering"
-      | none => fail s!"unsupported callee `{c}` (not in this program, not a builtin)"
+      | none =>
+        -- Lean panics (`outOfBounds`, `panic*`) trap: lsc has no panic/default-value runtime yet
+        let r := c.toString
+        if (r.splitOn "outOfBounds").length > 1 || r.startsWith "panic" || r.startsWith "Lean.panic" then
+          asm ud2
+        else fail s!"unsupported callee `{c}` (not in this program, not a builtin)"
   | .ctor i ys => emitCtor f i ys
   | .reuse _ i _ ys => emitCtor f i ys     -- no RC ⇒ never reuse in place, always fresh
   | .reset _ _ => asm (movRI rax 1)        -- "not exclusive" (box 0)
