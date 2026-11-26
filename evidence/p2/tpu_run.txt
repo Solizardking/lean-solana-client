@@ -1,0 +1,23 @@
+Thu Nov 26 14:45:16 EST 2026
+solana-test-validator 4.3.1 (src:487f1df2; feat:c9ad34d2, client:Agave)
+tx_signature=9f6e8aefabd3f847cb0313043d5944b6b0e5ab7b178da9e729af7f8d33b7e8921394b89593fcca10bc39a8e58b8a61b925a719ee563f67913c98795d37859406
+tx_len=215
+result=0
+peer_close_code=0
+handshake_us=4574
+confirmed_us=4750
+total_us=31057
+state=2
+client_cert_sent=1
+max_streams_uni=128
+fin_acked=1
+tx_datagrams=8
+rx_datagrams=11
+validator_tls_pubkey=a079a12d592be2777a08fd11aebffb56b0c3e391e5be42350f4cd3f8e3069488
+client_identity=b3c0ea60a1de2353f28d285b00c5611d6712de8bbb998470fb4830e9919ce2f9
+tx_signature_b58=4BsvjwzbUiHJqAQaeeJGHvCyniJBgjyNMo3j3T8w3oCCDymi74rxK6RhK6r2457t8KB1vvARLrZzv95963o2ERu7
+payer=FvUZjhNotTY4gP8x4RQ1gbpNEVoAcZXfHuMZhxsnoLrn
+recipient=FCMxzteWtWS3jdYcXLuhtCPNzU4RGYKMHnYLEJtcP77i
+landed=yes slot=2362 err=None status=confirmed
+landed_after_s=0.29
+recipient_balance=1234567

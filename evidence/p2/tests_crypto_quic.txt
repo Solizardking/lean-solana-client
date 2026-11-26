@@ -1,0 +1,15 @@
+Thu Nov 26 14:44:20 EST 2026
+6.12.113+
+PASS aes128-gcm nist default (5/5 seal+open+tamper)
+PASS aes128-gcm random default (75/75 seal+open+tamper)
+PASS hmac/hkdf/x25519 default (150/150 lines)
+PASS aes128-gcm nist --no-ra (5/5 seal+open+tamper)
+PASS aes128-gcm random --no-ra (75/75 seal+open+tamper)
+PASS hmac/hkdf/x25519 --no-ra (150/150 lines)
+PASS aes128-gcm nist --no-inline (5/5 seal+open+tamper)
+PASS aes128-gcm random --no-inline (75/75 seal+open+tamper)
+PASS hmac/hkdf/x25519 --no-inline (150/150 lines)
+PASS RFC 9001 A.1-A.3 default (16/16 lines)
+PASS RFC 9001 A.1-A.3 --no-ra (16/16 lines)
+PASS RFC 9001 A.1-A.3 --no-inline (16/16 lines)
+PASS ed25519 verifyStrict: small-order A/R rejected, 20 honest sigs accepted (26/26)

@@ -7,9 +7,12 @@ def lsc_main (w : UInt64) : UInt64 :=
   let port := load16 (inp + 4) n
   let mode := load64 (inp + 8) port
   let len := load64 (inp + 16) mode
-  let c := QC.run inp port (inp + 56) (inp + 24) mode (inp + 312) len len
-  let err := ld c F_ERR c
-  let w := pr "result=" (err >>> 32) err
+  let m0 := CU.arenaMark len
+  let c := QC.run inp port (inp + 56) (inp + 24) mode (inp + 312) len m0
+  let m1 := CU.arenaMark c
+  let err := ld c F_ERR m1
+  let w := pr "result=" (err >>> 32) (after m1 err)
+  let w := pr "arena_bytes=" (m1 - m0) w
   let w := pr "peer_close_code=" (err &&& 0xffffffff) w
   let t0 := ld c F_T0 w
   let ths := ld c F_THS t0
