@@ -121,6 +121,7 @@ for k in ("edsign-lsc", "edsign-openssl", "edsign-sodium"):
     EXPECT[k] = REFSIG
 
 # ── histogram helpers ────────────────────────────────────────────────────────
+FB = 262143                                    # overflow bucket of the fine TSC histogram (live_ring / ring_live_c)
 LO, HI, NBINS = 100.0, 200000.0, 180           # log bins in ns for the chart
 EDGES = [LO * (HI / LO) ** (i / NBINS) for i in range(NBINS + 1)]
 
@@ -181,10 +182,12 @@ def parse_pp(w, parts, agg):
         agg["h"][t] += c
     m = dict(rtps=n * 1e9 / ns, p50=pctl(items, n, .5) * npt, p99=pctl(items, n, .99) * npt,
              p999=pctl(items, n, .999) * npt, max=mx * npt, bad=bad, n=n, ms=ns / 1e6)
+    m["over"] = [q for q in ("p50", "p99", "p999") if pctl(items, n, {"p50": .5, "p99": .99, "p999": .999}[q]) >= FB]
     an = agg["n"]; anpt = agg["ns"] / agg["ticks"]
     aitems = sorted(agg["h"].items())
     sl = dict(rtps=an * 1e9 / agg["ns"], p50=pctl(aitems, an, .5) * anpt, p99=pctl(aitems, an, .99) * anpt,
               p999=pctl(aitems, an, .999) * anpt, max=agg["max"] * anpt, n=an, bad=agg["bad"])
+    sl["over"] = [q for q, f in (("p50", .5), ("p99", .99), ("p999", .999)) if pctl(aitems, an, f) >= FB]
     bins = [0] * NBINS
     for t, c in aitems:
         v = t * anpt

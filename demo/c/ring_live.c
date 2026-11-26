@@ -22,7 +22,7 @@
 #define CAP 1024
 #define MASK 1023
 #define STOP (~0ull)
-#define FB 65535
+#define FB 262143
 typedef struct {
   volatile uint64_t head; char p0[120];
   volatile uint64_t tail; char p1[120];

@@ -6,7 +6,7 @@
 namespace Live
 open LSC PP
 
-def FB : UInt64 := 65535          -- fine histogram: 1 TSC tick per bucket, last = overflow
+def FB : UInt64 := 262143         -- fine histogram: 1 TSC tick per bucket (~100 µs at 2.6 GHz), last = overflow
 
 partial def pingB (a b spin fx fh mx i n bad w : UInt64) : UInt64 :=
   if i == n then after w bad else

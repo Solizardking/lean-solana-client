@@ -101,6 +101,8 @@ const COL={lsc:'var(--lsc)',lscx8:'var(--lscx8)',c:'var(--c)',ccached:'var(--cca
 const HEX={lsc:'#36e2b4',lscx8:'#7cf7d4',c:'#f59e42',ccached:'#ffcf6e',openssl:'#7aa2ff',sodium:'#c084fc'};
 let SID=null, DRIVER=false, META=null, ST={}, RUN={ring:null,crypto:null}, FOCUS={ring:null,crypto:null}, nb=0, lastT=performance.now(), connected=false;
 const $=id=>document.getElementById(id);
+const OV=(s,k)=>s&&s.over&&s.over.includes(k);
+const fq=(s,k)=>s&&s[k]!=null?(OV(s,k)?'≥'+fmt(s[k]):fmt(s[k])):'—';
 const fmt=(v,d=0)=>v==null||!isFinite(v)?'—':v>=1e6?(v/1e6).toFixed(2)+'M':v>=1e4?Math.round(v).toLocaleString():v.toFixed(d);
 // tweened counters
 const tw={};function tween(id,val,d=0,f=fmt){const el=$(id);if(!el)return;const o=tw[id]||{cur:val};o.to=val;o.d=d;o.f=f;o.el=el;if(tw[id]==null){o.cur=val}tw[id]=o}
@@ -119,7 +121,7 @@ async function init(){
   `Single shared VM (${m.virt}, ${m.vcpus} vCPUs); vCPU↔core mapping and host noise are outside our control. Numbers move between sessions; compare rows within one session.`,
   (m.serial?`One workload at a time (serial mode, ${m.affinity.length} vCPUs): ring tests on CPUs ${m.ring_cpus.join('/')}, crypto on CPU ${m.crypto_cpu}; lsc and its baselines take turns in ${m.slice_s}s slices on the same CPUs.`:`Two lanes run concurrently (ring on CPUs ${m.ring_cpus.join('/')}, crypto on CPU ${m.crypto_cpu}); inside a lane, lsc and its baselines take turns in ${m.slice_s}s slices on the same CPUs.`),
   `<b>C ring baseline</b> (gcc -O2) mirrors the lsc protocol. The orange "C" rows have <b>no cached head/tail indices</b> (same as the published Phase-0 baseline); the yellow "C + cached idx" rows add the same optimisation lsc uses, so you can see what is algorithm and what is compiler.`,
-  `Latency percentiles are exact over a per-round-trip TSC histogram (1 tick buckets up to 65,535 ticks; longer RTTs fall in the overflow bucket, max is tracked separately), converted with each batch's measured ns/tick. rdtsc and histogram work are inside the round-trips/s timing for every implementation alike.`,
+  `Latency percentiles are exact over a per-round-trip TSC histogram (1 tick buckets up to 262,143 ticks, ~100 µs; longer RTTs fall in the overflow bucket, max is tracked separately), converted with each batch's measured ns/tick. rdtsc and histogram work are inside the round-trips/s timing for every implementation alike.`,
   `<b>Crypto trails openssl/libsodium</b>: SHA-256 has no SHA-NI path yet (openssl uses SHA-NI); ed25519 is a straightforward 5×51-limb implementation. Baselines are called from Python (hashlib = OpenSSL ${(m.openssl||'').replace('OpenSSL ','')}, pyca/cryptography, ${m.sodium}); per-call overhead slightly <i>understates</i> them on the ed25519 rows.`,
   `AVX2 8-way SHA-256 is aggregate throughput over 8 independent equal-length messages (batch hashing), not single-stream.`,
   `Nothing on this page is hardcoded: values appear only after a process prints them this session. Raw lines are shown at the right.`].map(x=>`<li>${x}</li>`).join('');
@@ -153,12 +155,12 @@ function render(changed){
  if(rw&&rw.test==='pingpong')lastPP=rid;
  if(heroId){const w=W(heroId),s=ST[heroId];
   $('ringnow').innerHTML=`<span class="tag" style="background:${HEX[w.impl]}">${w.label}</span> pingpong · <b>${w.mode}</b> ${rid===heroId?'<span style="color:var(--ok)">● running now</span>':'<span>(last slice; ring lane now on '+rw.test+' '+rw.mode+' · '+rw.label+')</span>'} ${FOCUS.ring===heroId?'· <b style="color:var(--ccached)">pinned</b>':''}`;
-  if(s.slice){tween('b_rtps',s.slice.rtps,0);tween('b_p50',s.slice.p50,0);tween('b_p99',s.slice.p99,0);
-   $('b_more').innerHTML=`p99.9 <b>${fmt(s.slice.p999)}</b> ns · max <b>${fmt(s.slice.max)}</b> ns · ${s.slice.n.toLocaleString()} round trips this slice · replies wrong: <b style="color:${s.slice.bad?'var(--bad)':'var(--ok)'}">${s.slice.bad}</b>`}
+  if(s.slice){tween('b_rtps',s.slice.rtps,0);tween('b_p50',s.slice.p50,0,v=>(OV(s.slice,'p50')?'≥':'')+fmt(v));tween('b_p99',s.slice.p99,0,v=>(OV(s.slice,'p99')?'≥':'')+fmt(v));
+   $('b_more').innerHTML=`${s.slice.over&&s.slice.over.length?'<span style="color:var(--ccached)">≥ = beyond the histogram range (262,143 TSC ticks); exact value unknown, max shown separately</span> · ':''}p99.9 <b>${fq(s.slice,'p999')}</b> ns · max <b>${fmt(s.slice.max)}</b> ns · ${s.slice.n.toLocaleString()} round trips this slice · replies wrong: <b style="color:${s.slice.bad?'var(--bad)':'var(--ok)'}">${s.slice.bad}</b>`}
   histMode=w.mode}
  // pp table
  const rows=[];for(const mode of ['busy','futex','hybrid'])for(const impl of IMPLS_RING){const id=`pingpong-${mode}-${impl}`;if(!ST[id])continue;const w=W(id),s=ST[id].slice||{};
-  rows.push(`<tr data-id="${id}" class="${RUN.ring===id?'run':''} ${FOCUS.ring===id?'pin':''}"><td><span class="sw" style="background:${HEX[impl]}"></span>${mode} · ${w.label}</td><td>${fmt(s.rtps)}</td><td>${fmt(s.p50)}</td><td>${fmt(s.p99)}</td><td>${fmt(s.p999)}</td><td class="sub">${s.n?s.n.toLocaleString():'—'}</td></tr>`)}
+  rows.push(`<tr data-id="${id}" class="${RUN.ring===id?'run':''} ${FOCUS.ring===id?'pin':''}"><td><span class="sw" style="background:${HEX[impl]}"></span>${mode} · ${w.label}</td><td>${fmt(s.rtps)}</td><td>${fq(s,'p50')}</td><td>${fq(s,'p99')}</td><td>${fq(s,'p999')}</td><td class="sub">${s.n?s.n.toLocaleString():'—'}</td></tr>`)}
  const tb=document.querySelector('#pptable tbody');tb.innerHTML=rows.join('');tb.querySelectorAll('tr').forEach(r=>r.onclick=()=>focus(r.dataset.id));
  // stream bars
  const sb=[];let mx=0;const sids=[];for(const mode of ['busy','hybrid','futex'])for(const impl of IMPLS_RING){const id=`stream-${mode}-${impl}`;if(ST[id]){sids.push(id);const v=ST[id].slice&&ST[id].slice.nspm;if(v)mx=Math.max(mx,v)}}
