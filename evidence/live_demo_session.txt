@@ -1,0 +1,26 @@
+# live demo session snapshot 2026-11-26 14:15 EST (latest slice per workload, from /api/state)
+pingpong-busy-lsc batches=72 rtps=1882904.0 p50=494.2 p99=605.8 p999=738.3 max=4582850.8 n=3000000.0 bad=0.0 ok=True
+pingpong-busy-c batches=61 rtps=1811120.1 p50=437.5 p99=545.8 p999=682.5 max=4303058.0 n=2850000.0 bad=0.0 ok=True
+pingpong-busy-ccached batches=68 rtps=1952895.3 p50=425.0 p99=570.0 p999=641.7 max=5226188.0 n=3150000.0 bad=0.0 ok=True
+pingpong-futex-lsc batches=40 rtps=100005.3 p50=7039.2 p99=14605.0 p999=27306.3 max=6704714.6 n=144000.0 bad=0.0 ok=True
+pingpong-futex-c batches=40 rtps=100677.9 p50=7068.4 p99=13156.7 p999=27306.4 max=7582428.1 n=144000.0 bad=0.0 ok=True
+pingpong-hybrid-lsc batches=57 rtps=1929851.4 p50=487.5 p99=597.5 p999=715.0 max=2394281.2 n=3000000.0 bad=0.0 ok=True
+pingpong-hybrid-c batches=65 rtps=2082521.7 p50=375.8 p99=505.0 p999=655.0 max=4402808.3 n=3300000.0 bad=0.0 ok=True
+stream-busy-lsc batches=50 nspm=24.2 mps=41322420.3 n=68000000.0 ok=True
+stream-busy-c batches=64 nspm=20.5 mps=48869293.5 n=80000000.0 ok=True
+stream-busy-ccached batches=128 nspm=9.2 mps=108921999.1 n=176000000.0 ok=True
+stream-futex-lsc batches=46 nspm=352.9 mps=2833754.2 n=4500000.0 ok=True
+stream-futex-c batches=30 nspm=503.0 mps=1987890.4 n=3000000.0 ok=True
+stream-hybrid-lsc batches=40 nspm=157.5 mps=6348486.6 n=9800000.0 ok=True
+stream-hybrid-c batches=40 nspm=161.6 mps=6189433.0 n=9800000.0 ok=True
+sha256-lsc batches=67 rate=134.0 n=213909504.0 ok=True
+sha256-lscx8 batches=65 rate=350.2 n=570425344.0 ok=True
+sha256-openssl batches=76 rate=1913.4 n=2988441600.0 ok=True
+sha512-lsc batches=62 rate=163.6 n=268435456.0 ok=True
+sha512-openssl batches=64 rate=836.2 n=1342177280.0 ok=True
+edverify-lsc batches=68 rate=3142.1 n=5100.0 ok=True
+edverify-openssl batches=68 rate=11972.4 n=18700.0 ok=True
+edverify-sodium batches=71 rate=24669.1 n=39600.0 ok=True
+edsign-lsc batches=68 rate=2612.5 n=4250.0 ok=True
+edsign-openssl batches=80 rate=38132.5 n=60000.0 ok=True
+edsign-sodium batches=58 rate=59782.8 n=95000.0 ok=True
