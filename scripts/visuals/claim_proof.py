@@ -28,18 +28,21 @@ ROWS = [
      "SHA-256/512 FIPS 180-4 \u2713 \u00b7 ed25519 RFC 8032 \u2713 \u00b7 AVX2 intrinsics: 8-way SHA-256 2.6\u00d7 scalar"),
     ("next", "\u25f7 GAP", "Crypto speed vs tuned C",
      "SHA-256 134 vs 1,913 MB/s (SHA-NI) \u00b7 verify 3.1k vs 12k\u201325k/s \u00b7 sign 2.6k vs 38k\u201360k/s (live demo)"),
-    ("next", "\u25f7 PENDING", "QUIC + TLS 1.3 (P2)", "required to send any tx to the leader TPU"),
+    ("ok", "\u2713 DONE", "QUIC + TLS 1.3 client, tx lands on a local TPU (P2)",
+     "RFC 9001 A.1\u2013A.3 byte-exact \u00b7 interop aioquic + quinn \u00b7 Lean-signed SOL transfer \u2192 agave 4.3.1 TPU: 10/10 landed"),
+    ("next", "\u25f7 GAP", "QUIC speed vs tuned Rust",
+     "upload 178 vs quinn 1,393 MB/s (~7.8\u00d7) \u00b7 AES-GCM 438 vs openssl 5,778 MB/s \u00b7 X25519 0.14\u00d7 openssl"),
     ("next", "\u25f7 PENDING", "Gossip \u00b7 shreds \u00b7 replay \u00b7 accounts DB \u00b7 voting (P3\u2013P5)",
      "the full-node bulk; the true \u201ceasy?\u201d test"),
     ("next", "\u25f7 LIMITS", "Runtime gaps",
-     "no RC/free yet (arena reset per crypto op) \u00b7 Nat > 2^62 traps \u00b7 panics trap"),
+     "no RC/free yet (arena reset per crypto op; QUIC data path allocates 0 B, 1.5 MB per handshake) \u00b7 Nat > 2^62 traps"),
 ]
-FOOT = ("IPC within ~1.1\u20131.3\u00d7 of C latency, ahead in futex streaming; busy streaming and crypto trail tuned C.",
+FOOT = ("IPC near C; QUIC/TLS works end to end against real servers; throughput and crypto trail tuned C/Rust.",
         "\u201cEasy\u201d for the whole client is still being tested phase by phase.")
 
 def main(rows=ROWS, foot=FOOT, out=None):
     out = out or os.path.join(os.path.dirname(__file__), "..", "..", "visuals", "claim-proof.png")
-    W, H = 9.45, 11.8
+    W, H = 9.45, 12.6
     fig = plt.figure(figsize=(W, H), dpi=100, facecolor=BG)
     ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, W * 100); ax.set_ylim(H * 100, 0); ax.axis("off")
     ax.text(472, 38, "The claim", color=DIM, fontsize=11, ha="center", va="center")

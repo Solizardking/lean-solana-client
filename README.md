@@ -15,13 +15,16 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 | **P0** | Own backend: Lean IR → x86-64 → static ELF, tiny Lean runtime, futex SPSC ring ping-pong | ✅ done ([PHASE0.md](PHASE0.md)) |
 | **P0.5** | Effect checker, register allocation, inlining, closures, Array/ByteArray, W^X ELF, IPC within ~1.1–1.3× of C latency (behind cached-index C on busy streaming) | ✅ done ([PHASE05.md](PHASE05.md)) |
 | **P1** | SHA-256 / SHA-512 / ed25519 on ByteArray, SIMD intrinsics, crypto benchmarks | ✅ done: correct, slower than tuned C ([PHASE1.md](PHASE1.md)) |
-| P2 | QUIC + TLS 1.3 (send transactions to the leader TPU) | ⏳ pending |
+| **P2** | QUIC + TLS 1.3 client (AES-128-GCM, X25519, HKDF, key update) and a TPU client: a Lean-signed transfer lands on a local agave TPU | ✅ done: RFC 9001 A.1–A.3 byte-exact; interop with aioquic, quinn and agave; ~7.8× behind quinn on throughput ([PHASE2.md](PHASE2.md)) |
 | P3 | Gossip, shreds, erasure coding | ⏳ pending |
 | P4 | Replay, SVM, accounts DB | ⏳ pending |
 | P5 | Voting / consensus | ⏳ pending |
 
 ![Claim status](visuals/claim-proof.png)
 *The thesis, claim by claim: what is proven so far and what is still pending.*
+
+![Phase 2](visuals/p2-quic.png)
+*Phase 2: handshake latency, upload throughput and P2 crypto, lsc against aioquic, quinn and openssl in the same session; 10/10 Lean-signed transfers landed on a local agave TPU.*
 
 ![Phase 0](visuals/phase0.png)
 *Phase 0: the first pure-Lean futex ping-pong compiled by lsc.*
@@ -133,13 +136,26 @@ Correctness:
 
 Speed is the open gap: no SHA-NI yet, and no precomputed tables for signing. Details and the constant-time notes are in [PHASE1.md](PHASE1.md).
 
+### Phase 2: QUIC + TLS 1.3 (pure Lean, compiled by lsc; loopback)
+
+| Metric | lsc | Reference (same session, not linked) |
+|---|---|---|
+| Handshake (quinn server) | 3.7 ms | aioquic client 5.5 ms |
+| Handshake + client cert (agave 4.3.1 TPU) | 4.4 ms | aioquic client 5.2 ms |
+| Upload, one stream → quinn | 178 MB/s | quinn-perf 1,393 MB/s · aioquic 26 MB/s |
+| AES-128-GCM seal, 1,200 B | 438 MB/s | openssl 5,778 MB/s |
+| X25519 | 4,739 /s | openssl 35,050 /s |
+| SOL transfer, built and signed in Lean, via TPU QUIC → local test validator | 10/10 landed | |
+
+Correctness: the RFC 9001 Appendix A packet protection is byte-exact; the GCM/HMAC/HKDF/X25519 RFC and NIST vectors pass; interop with aioquic, quinn (including 1-RTT key update) and agave; 48,000 fuzz cases. Scope and gaps are in [PHASE2.md](PHASE2.md).
+
 ## Intrinsics
 
 Effectful intrinsics take and return a `UInt64` sequencing token, and the effect checker enforces the chain (`rt/Intrinsics.lean`):
 
-`syscall6` · `load8/16/32/64` · `store8/16/32/64` · `xadd64` · `xchg64` · `cas64` · `mfence` · `pause` · `rdtsc` · `futexWait` · `futexWake` · `writeStr` · `bytesPtr` · `bytesAlloc`.
+`syscall6` (sockets, poll, getrandom and clock are plain syscalls, `prog/net/sys.lean`) · `load8/16/32/64` · `store8/16/32/64` · `xadd64` · `xchg64` · `cas64` · `mfence` · `pause` · `rdtsc` · `futexWait` · `futexWake` · `writeStr` · `bytesPtr` · `bytesAlloc`.
 
-**SIMD** (AVX2/SSE, VEX-encoded by lsc, with explicit vector registers v0–v15 as token-threaded machine state): `vload`/`vstore` (256-bit), `vload128`/`vstore128`, `vbcast32`, `vadd32`, `vadd64`, `vadd32m`, `vxor`, `vand`, `vor`, `vandn`, `vshufb`, `vsrl32`, `vsll32`, `vsrl64`, `vsll64`.
+**SIMD** (AVX2/SSE, VEX-encoded by lsc, with explicit vector registers v0–v15 as token-threaded machine state): `vload`/`vstore` (256-bit), `vload128`/`vstore128`, `vbcast32`, `vadd32`, `vadd64`, `vadd32m`, `vxor`, `vand`, `vor`, `vandn`, `vshufb`, `vsrl32`, `vsll32`, `vsrl64`, `vsll64`. **AES-NI / PCLMUL** (VEX.128): `vaesenc`, `vaesenclast`, `vaesencm`, `vaesenclastm` (round key from memory), `vxor128m`, `vclmul` (imm literal).
 
 **Pure** (single instructions): `after` (token join), `afterBytes`, `globals` (the bss base), `bswap32/64`, `rotr32/64`, `mulHi` (high 64 bits of the 128-bit product), `strData`, `strLen`.
 
@@ -155,7 +171,8 @@ Effectful intrinsics take and return a `UInt64` sequencing token, and the effect
 - The crypto runs 4–23× slower than openssl/libsodium. Its constant-time behaviour is by construction only, not audited.
 - `Nat` overflow past 2^62 traps instead of promoting to a bignum.
 - The crypto is unaudited and not for real keys (see [SECURITY.md](SECURITY.md)).
-- There is no networking yet. Nothing here talks to any Solana cluster.
+- Networking is one QUIC connection and one stream per run, tested on loopback only against aioquic, quinn and a **local** solana-test-validator. It has never been pointed at testnet or mainnet. See [PHASE2.md](PHASE2.md) for what QUIC/TLS features are missing.
+- The QUIC data path doesn't allocate, but each handshake leaves ~1.5 MB in the never-freed arena.
 
 ## Quickstart
 
@@ -164,6 +181,8 @@ Effectful intrinsics take and return a `UInt64` sequencing token, and the effect
 lake build
 ./tests/run_effects.sh && ./tests/run_closures.sh && ./tests/run_arrays.sh
 ./tests/run_sha.sh && ./tests/run_ed25519.sh        # needs python3 (+ PyNaCl) as a test oracle
+./tests/run_p2_crypto.sh && ./tests/run_quic.sh     # P2 crypto + RFC 9001 Appendix A (pyca/cryptography oracle)
+./tests/run_quic_interop.sh                        # needs aioquic; optional quinn-perf and a LOCAL solana-test-validator
 ./.lake/build/bin/lsc build out/pingpong prog/pp_lib.lean prog/pingpong.lean && ./out/pingpong
 ./.lake/build/bin/lsc build out/stream   prog/pp_lib.lean prog/stream.lean   && ./out/stream
 file out/pingpong   # ELF 64-bit LSB executable, statically linked
@@ -184,8 +203,11 @@ file out/pingpong   # ELF 64-bit LSB executable, statically linked
 | `Lsc/Elf.lean` | static ELF writer (R-X text, RW bss) |
 | `rt/` | intrinsic declarations and the Lean runtime (allocator, arrays, start) |
 | `prog/` | ring library, ping-pong, stream, and micro-benchmarks |
-| `prog/crypto/` | SHA-2, AVX2 8-way SHA-256, ed25519 (`*_gen.lean` are generated by `scripts/gen_*.py`), benchmarks |
-| `tests/` | effect, closure, array, SHA and ed25519 tests (RFC 8032 vectors in `tests/crypto/vectors/`) |
+| `prog/crypto/` | SHA-2, AVX2 8-way SHA-256, ed25519 (+ strict verify), X25519, AES-128-GCM, HMAC/HKDF (`*_gen.lean` are generated by `scripts/gen_*.py`), benchmarks |
+| `prog/net/` | raw Linux UDP/poll/getrandom/clock syscalls |
+| `prog/quic/` | QUIC v1 packet protection (`proto.lean`), the QUIC + TLS 1.3 client (`client.lean`), the generated client-cert DER, the `lsc-quic` driver |
+| `prog/solana/` | legacy transfer transaction builder and the `lsc-tpu` driver |
+| `tests/` | effect, closure, array, SHA, ed25519, P2 crypto, RFC 9001, QUIC fuzz and interop tests (RFC 8032 vectors in `tests/crypto/vectors/`) |
 | `demo/` | live dashboard: lsc live programs, C/openssl/libsodium baselines, stdlib server, single-page UI (`./demo/run.sh`) |
 | `evidence/` | raw benchmark output, strace, and the throwaway C baseline |
 | `visuals/`, `scripts/visuals/` | charts, plus the script that regenerates the claim chart |
@@ -194,7 +216,7 @@ file out/pingpong   # ELF 64-bit LSB executable, statically linked
 
 1. **P1.5, crypto speed:** SHA-NI intrinsics, 4-way AVX2 SHA-512, fixed-base tables for signing, a mulx/adx field, batch verify, and dudect-style timing tests.
 2. Memory: uniqueness/region policy, then RC, so linear updates stop allocating.
-3. **P2:** QUIC + TLS 1.3 over raw sockets (syscall intrinsics), enough to submit a transaction.
+3. **P2.5:** QUIC speed (sendmmsg/GSO, aggregated GHASH, VAES/AVX2), pacing and time-threshold loss, multiple connections and streams, a test against a remote testnet TPU (only with explicit approval), RC so a long-running sender stops leaking ~1.5 MB per handshake.
 4. **P3–P5:** gossip, shreds and erasure coding, replay/SVM/accounts DB, voting. This is the real test of “easy”.
 
 ## Design rules
@@ -206,4 +228,8 @@ file out/pingpong   # ELF 64-bit LSB executable, statically linked
 
 ## Docs
 
-[RESEARCH.md](RESEARCH.md) (feasibility) · [PHASE0.md](PHASE0.md) · [PHASE05.md](PHASE05.md) · [PHASE1.md](PHASE1.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [LICENSE](LICENSE) (MIT)
+[RESEARCH.md](RESEARCH.md) (feasibility) · [PHASE0.md](PHASE0.md) · [PHASE05.md](PHASE05.md) · [PHASE1.md](PHASE1.md) · [PHASE2.md](PHASE2.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [LICENSE](LICENSE) (MIT)
+
+## Acknowledgements
+
+[MidTermDev/lean-Solana-client](https://github.com/MidTermDev/lean-Solana-client) (MIT) was the architecture guide for P2: its syscall-wrapper layer, wire fuzzing and lib layering. No code was copied. agave's `solana-tls-utils` (Apache-2.0) defined the TPU client-cert layout, which was re-encoded rather than copied. aioquic, quinn and solana-test-validator served as interop peers.
