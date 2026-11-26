@@ -24,6 +24,10 @@ structure FnCtx where
   saved    : Array Nat := #[]
   /-- rbp displacement of the callee-save area / syscall-save area -/
   saveBase : Int := 0
+  /-- scalar literal vars (value < 2^31) → value, for immediate operands -/
+  consts   : Std.HashMap Nat Nat := {}
+  /-- vars defined as `UInt64.add b k` with literal k < 2^31 → (b, k), for [b+k] addressing -/
+  addrs    : Std.HashMap Nat (VarId × Nat) := {}
   sysBase  : Int := 0
   deriving Inhabited
 
@@ -94,15 +98,27 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   let .str (.str .anonymous pre) op := c | return false
   let some w := widthOf pre | return false
   let bin (k : CG Unit) : CG Bool := do argVar f ys 0 rax; argVar f ys 1 rcx; k; return true
+  let immOf : Option Nat := match ys[1]! with
+    | .var v => f.consts.get? v.idx
+    | .erased => none
+  -- reg-imm fast path for common ops
+  let binI (k : Int → AsmM Unit) (slow : CG Bool) : CG Bool := do
+    match immOf with
+    | some n => do argVar f ys 0 rax; asm (k n); return true
+    | none => slow
   match op with
-  | "add" => bin (asm do addRR rax rcx; truncRax w)
-  | "sub" => bin (asm do subRR rax rcx; truncRax w)
+  | "add" => binI (fun n => do addRI rax n; truncRax w) (bin (asm do addRR rax rcx; truncRax w))
+  | "sub" => binI (fun n => do subRI rax n; truncRax w) (bin (asm do subRR rax rcx; truncRax w))
+  | "land" => binI (fun n => andRI rax n) (bin (asm (andRR rax rcx)))
+  | "lor"  => binI (fun n => orRI rax n) (bin (asm (orRR rax rcx)))
+  | "xor"  => binI (fun n => xorRI rax n) (bin (asm (xorRR rax rcx)))
+  | "shiftLeft" =>
+      binI (fun n => do shlI rax (n.toNat % w); truncRax w) (bin (asm do andRI rcx (w-1); shlCl rax; truncRax w))
+  | "shiftRight" => binI (fun n => shrI rax (n.toNat % w)) (bin (asm do andRI rcx (w-1); shrCl rax))
+  | "decEq" => binI (fun n => do cmpRI rax n; setccRax ccE) (bin (asm do cmpRR rax rcx; setccRax ccE))
+  | "decLt" => binI (fun n => do cmpRI rax n; setccRax ccB) (bin (asm do cmpRR rax rcx; setccRax ccB))
+  | "decLe" => binI (fun n => do cmpRI rax n; setccRax ccBE) (bin (asm do cmpRR rax rcx; setccRax ccBE))
   | "mul" => bin (asm do imulRR rax rcx; truncRax w)
-  | "land" => bin (asm (andRR rax rcx))
-  | "lor"  => bin (asm (orRR rax rcx))
-  | "xor"  => bin (asm (xorRR rax rcx))
-  | "shiftLeft"  => bin (asm do andRI rcx (w-1); shlCl rax; truncRax w)
-  | "shiftRight" => bin (asm do andRI rcx (w-1); shrCl rax)
   | "div" => bin (asm do
       let z ← newLabel; let e ← newLabel
       testRR rcx rcx; jcc ccE z; xorRR rdx rdx; divR rcx; jmp e
@@ -110,9 +126,6 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   | "mod" => bin (asm do
       let z ← newLabel
       testRR rcx rcx; jcc ccE z; xorRR rdx rdx; divR rcx; movRR rax rdx; bind z)
-  | "decEq" => bin (asm do cmpRR rax rcx; setccRax ccE)
-  | "decLt" => bin (asm do cmpRR rax rcx; setccRax ccB)
-  | "decLe" => bin (asm do cmpRR rax rcx; setccRax ccBE)
   | "complement" => do argVar f ys 0 rax; asm (do notR rax; truncRax w); return true
   | "neg" => do argVar f ys 0 rax; asm (do negR rax; truncRax w); return true
   | "toUInt8"  => do argVar f ys 0 rax; asm (truncRax 8); return true
@@ -146,9 +159,21 @@ def emitSyscall (f : FnCtx) (ys : Array Arg) : CG Unit := do
 /-- Compiler intrinsics: Lean declares them as `@[extern "lsc_*"] opaque LSC.*`. -/
 def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   let .str (.str .anonymous "LSC") op := c | return false
-  let ld (w : Nat) : CG Bool := do argVar f ys 0 rcx; asm (loadW w rax rcx 0); return true
+  -- address operand: fold `b + k` into [b + k]; use b's register directly when it has one
+  let addr (into : Reg) : CG (Reg × Int) := do
+    let (v, k) : Option VarId × Int := match ys[0]! with
+      | .var a => match f.addrs.get? a.idx with
+        | some (b, k) => (some b, k)
+        | none => (some a, 0)
+      | .erased => (none, 0)
+    match v with
+    | some b => match f.homes.get? b.idx with
+      | some r => return (r, k)
+      | none => do loadVar f into b; return (into, k)
+    | none => do asm (movRI into 1); return (into, 0)
+  let ld (w : Nat) : CG Bool := do let (b, k) ← addr rcx; asm (loadW w rax b k); return true
   let st (w : Nat) : CG Bool := do
-    argVar f ys 0 rcx; argVar f ys 1 rdx; asm (storeW w rcx 0 rdx); argVar f ys 2 rax; return true
+    argVar f ys 1 rdx; let (b, k) ← addr rcx; asm (storeW w b k rdx); argVar f ys 2 rax; return true
   match op with
   | "syscall6" => emitSyscall f ys; return true
   | "load8" => ld 8 | "load16" => ld 16 | "load32" => ld 32 | "load64" => ld 64
@@ -239,9 +264,36 @@ def lowerExpr (f : FnCtx) (ty : IRType) : IR.Expr → CG Unit
   | .pap c _ => fail s!"closures (pap {c}) unsupported"
   | .ap _ _ => fail "closure application unsupported"
 
+/-- Parallel move `dsts := ys`. Moves whose destination is not read by any pending move are
+    emitted directly (reg/stack → reg/stack via rax); if only a cycle remains, the rest goes
+    through the stack. -/
 def parallelAssign (f : FnCtx) (dsts : Array Param) (ys : Array Arg) : CG Unit := do
-  for y in ys do loadArg f rax y; asm (push rax)
-  for p in dsts.reverse do asm (pop rax); storeVar f p.x
+  -- a "location" is a register home or a stack slot; compare by key
+  let key (v : VarId) : Int := match f.homes.get? v.idx with
+    | some r => (r : Int) + 1000
+    | none => loc f v
+  let mut pend : Array (VarId × Arg) := #[]
+  for i in [0:dsts.size] do
+    let d := dsts[i]!.x
+    match ys[i]! with
+    | .var s => if key s != key d then pend := pend.push (d, .var s)
+    | a => pend := pend.push (d, a)
+  let mut progress := true
+  while progress && pend.size > 0 do
+    progress := false
+    let mut i := 0
+    while i < pend.size do
+      let (d, a) := pend[i]!
+      let readByOthers := pend.zipIdx.any fun ((_, a2), j) =>
+        j != i && match a2 with | .var s2 => key s2 == key d | _ => false
+      if !readByOthers then
+        loadArg f rax a; storeVar f d
+        pend := pend.eraseIdx! i
+        progress := true
+      else i := i + 1
+  -- cycles: fall back to the stack
+  for (_, a) in pend do loadArg f rax a; asm (push rax)
+  for (d, _) in pend.reverse do asm (pop rax); storeVar f d
 
 def epilogueF (f : FnCtx) : AsmM Unit := do
   for r in f.saved do loadQ r rbp (f.saveBase - 8 * (r : Int))
@@ -326,7 +378,8 @@ def emitFn (n : Name) : CG Unit := do
   let saveBase : Int := -8 * (mv : Int)            -- slots for r = 0..15 below var slots
   let sysBase : Int := saveBase - 8 * 16
   let frame := ((mv + 34) * 8 + 15) / 16 * 16
-  let f : FnCtx := { name := n, params := xs, bodyLbl := bl, homes, used := used0, saved := saveSet, saveBase, sysBase }
+  let (consts, addrs) := Lsc.RA.scanDefs body
+  let f : FnCtx := { name := n, params := xs, bodyLbl := bl, homes, used := used0, saved := saveSet, saveBase, sysBase, consts, addrs }
   asm do bind l; push rbp; movRR rbp rsp; subRI rsp frame
   for r in saveSet do asm (storeQ rbp (saveBase - 8 * (r : Int)) r)
   for k in [0:xs.size] do

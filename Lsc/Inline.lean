@@ -111,7 +111,7 @@ partial def inl (cands : Std.HashMap Name Cand) (self : Name) : FnBody → State
   | .unreachable => return .unreachable
   | b => do let k ← inl cands self b.body; return b.setBody k
 
-def run (decls : Array Decl) (threshold : Nat := 24) (rounds : Nat := 2) : Array Decl := Id.run do
+def run (decls : Array Decl) (threshold : Nat := 40) (rounds : Nat := 2) : Array Decl := Id.run do
   let mut ds := decls
   for _ in [0:rounds] do
     let cands : Std.HashMap Name Cand := ds.foldl (fun m d =>

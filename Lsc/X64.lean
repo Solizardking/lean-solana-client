@@ -92,6 +92,8 @@ def addRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x8
 def subRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 5 dst]; le32 imm
 def andRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 4 dst]; le32 imm
 def orRI  (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 1 dst]; le32 imm
+def xorRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 6 dst]; le32 imm
+def cmpRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 7 dst]; le32 imm
 /-- zero-extend low `w` bits of rax in place -/
 def truncRax (w : Nat) : AsmM Unit :=
   match w with

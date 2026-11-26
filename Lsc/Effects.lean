@@ -136,7 +136,7 @@ partial def checkCode (eff user : Std.HashSet Name) (fn : Name) (st : St FVarId)
       let some (key, base, _) := st.jps.get? j | return
       if st.last != base then
         let dA := as.foldl (fun m a => max m (argDep st a)) 0
-        if dA != st.last then err fn "jump to join point drops the effect chain"
+        unless ← tokOk st dA do err fn "jump to join point drops the effect chain"
         modify fun g => { g with jpCarry := g.jpCarry.insert key }
   | .cases c => do
       let dd := st.deps.getD c.discr 0
@@ -191,7 +191,7 @@ partial def checkIR (eff : Std.HashSet Name) (userFns : Std.HashSet Name) (fn : 
       let some (key, base, _) := st.jps.get? j.idx | return
       if st.last != base then
         let dA := ys.foldl (fun m a => max m (irArgDep st a)) 0
-        if dA != st.last then err fn "[IR] jump to join point drops the effect chain"
+        unless ← tokOk st dA do err fn "[IR] jump to join point drops the effect chain"
         modify fun g => { g with jpCarry := g.jpCarry.insert key }
   | .case _ x _ alts => do
       let dd := st.deps.getD x.idx 0
