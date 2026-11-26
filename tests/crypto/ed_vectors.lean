@@ -1,9 +1,4 @@
 /-! RFC 8032 §7.1 vectors from stdin: records [len u64][seed 32][pk 32][sig 64][msg len]. -/
-open LSC PP in
-partial def readAll (buf off w : UInt64) : UInt64 :=
-  let n := syscall6 0 0 (buf + off) 65536 0 0 0 w
-  if n == 0 || n > 0x7fffffffffffffff then after n off else readAll buf (off + n) n
-
 open LSC in
 partial def eqBytes (a b n w : UInt64) : UInt64 :=
   if n == 0 then after w 1 else
@@ -68,6 +63,6 @@ partial def run (p endp work idx w : UInt64) : UInt64 :=
 open LSC PP in
 def lsc_main (w : UInt64) : UInt64 :=
   let inp := mmapPrivate 1048576 w
-  let n := readAll inp 0 inp
+  let n := CU.readAll inp 0 inp
   let work := mmapPrivate 1048576 n
   after (run inp (inp + n) work 1 work) 0

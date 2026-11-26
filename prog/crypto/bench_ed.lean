@@ -1,9 +1,4 @@
 /-! ed25519 sign/verify throughput. stdin: one record as in tests/crypto/ed_vectors.lean. -/
-open LSC PP in
-partial def readAll (buf off w : UInt64) : UInt64 :=
-  let n := syscall6 0 0 (buf + off) 65536 0 0 0 w
-  if n == 0 || n > 0x7fffffffffffffff then after n off else readAll buf (off + n) n
-
 open LSC CU Ed in
 partial def benchV (pk msg len sig buf k acc w : UInt64) : UInt64 :=
   if k == 0 then after w acc else
@@ -21,7 +16,7 @@ partial def benchS (seed pk msg len sig buf k w : UInt64) : UInt64 :=
 open LSC PP CU Ed in
 def lsc_main (w : UInt64) : UInt64 :=
   let inp := mmapPrivate 1048576 w
-  let n := readAll inp 0 inp
+  let n := CU.readAll inp 0 inp
   let work := mmapPrivate 1048576 n
   let len := load64 inp work
   let seed := inp + 8
