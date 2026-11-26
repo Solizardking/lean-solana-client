@@ -61,6 +61,15 @@ namespace LSC
 @[never_extract, extern "lsc_vsll32"] opaque vsll32 (d a n w : UInt64) : UInt64
 @[never_extract, extern "lsc_vsrl64"] opaque vsrl64 (d a n w : UInt64) : UInt64
 @[never_extract, extern "lsc_vsll64"] opaque vsll64 (d a n w : UInt64) : UInt64
+/-! AES-NI / PCLMULQDQ (VEX.128). `vaesenc d a b`: d := AESENC(state a, round key b);
+    `vaesencm d a addr` takes the round key from memory; `vxor128m d a addr` = a ^ [addr] (128-bit);
+    `vclmul d a b imm` = vpclmulqdq (imm literal: bit0 picks a's qword, bit4 picks b's). -/
+@[never_extract, extern "lsc_vaesenc"] opaque vaesenc (d a b w : UInt64) : UInt64
+@[never_extract, extern "lsc_vaesenclast"] opaque vaesenclast (d a b w : UInt64) : UInt64
+@[never_extract, extern "lsc_vaesencm"] opaque vaesencm (d a addr w : UInt64) : UInt64
+@[never_extract, extern "lsc_vaesenclastm"] opaque vaesenclastm (d a addr w : UInt64) : UInt64
+@[never_extract, extern "lsc_vxor128m"] opaque vxor128m (d a addr w : UInt64) : UInt64
+@[never_extract, extern "lsc_vclmul"] opaque vclmul (d a b imm w : UInt64) : UInt64
 /-- fresh ByteArray of size n (contents unspecified) -/
 @[never_extract, extern "lsc_bytes_alloc"] opaque bytesAlloc (n w : UInt64) : ByteArray
 /-- address of the 64 KiB static globals area -/

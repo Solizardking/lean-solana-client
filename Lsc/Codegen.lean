@@ -295,7 +295,8 @@ def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   -- AVX2 / SSE vector intrinsics on explicit vector registers v0..v15 (ymm/xmm). Register
   -- operands must be literals; the last argument is the token, returned unchanged.
   | "vload" | "vload128" | "vstore" | "vstore128" | "vbcast32" | "vadd32" | "vadd64" | "vxor" | "vand"
-  | "vor" | "vandn" | "vshufb" | "vadd32m" | "vsrl32" | "vsll32" | "vsrl64" | "vsll64" => do
+  | "vor" | "vandn" | "vshufb" | "vadd32m" | "vsrl32" | "vsll32" | "vsrl64" | "vsll64"
+  | "vaesenc" | "vaesenclast" | "vaesencm" | "vaesenclastm" | "vxor128m" | "vclmul" => do
       let k (i : Nat) : CG Nat := do
         match ys[i]? with
         | some (.var v) => match f.consts.get? v.idx with
@@ -324,6 +325,21 @@ def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
       | "vadd32m" => do
           let r ← k 0; let a ← k 1; let (b, d) ← memArg 2
           asm (vRM 1 1 1 0xFE r a b d)
+      | "vaesencm" | "vaesenclastm" | "vxor128m" => do
+          let r ← k 0; let a ← k 1; let (b, d) ← memArg 2
+          asm (match op with
+            | "vaesencm" => vRM 2 1 0 0xDC r a b d
+            | "vaesenclastm" => vRM 2 1 0 0xDD r a b d
+            | _ => vRM 1 1 0 0xEF r a b d)
+      | "vaesenc" | "vaesenclast" => do
+          let r ← k 0; let a ← k 1; let b ← k 2
+          asm (vRRR 2 1 0 (if op == "vaesenc" then 0xDC else 0xDD) r a b)
+      | "vclmul" => do
+          let r ← k 0; let a ← k 1; let b ← k 2
+          let n ← match ys[3]! with
+            | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: imm must be a literal"
+            | _ => fail s!"{c}: imm must be a literal"
+          asm (do vRRR 3 1 0 0x44 r a b; byte (n % 256))
       | "vsrl32" | "vsll32" | "vsrl64" | "vsll64" => do
           let r ← k 0; let a ← k 1
           let n ← match ys[2]! with
