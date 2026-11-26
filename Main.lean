@@ -15,11 +15,12 @@ def main (args : List String) : IO UInt32 := do
     let decls ← Lsc.frontendIR (← readSources fs) "prog.lean"
     for d in decls do IO.println (format d)
     return 0
-  | "build" :: out :: fs => build out fs true
-  | "build-unchecked" :: out :: fs => build out fs false   -- for demonstrating the hazard only
+  | "build" :: "--no-ra" :: out :: fs => build out fs true false
+  | "build" :: out :: fs => build out fs true true
+  | "build-unchecked" :: out :: fs => build out fs false true   -- for demonstrating the hazard only
   | _ => IO.eprintln "usage: lsc dump <files..> | lsc build <out> <files..>"; return 1
 where
-  build (out : String) (fs : List String) (check : Bool) : IO UInt32 := do
+  build (out : String) (fs : List String) (check useRA : Bool) : IO UInt32 := do
     -- program = rt/Intrinsics.lean ++ user files ++ rt/Runtime.lean
     let src ← readSources (["rt/Intrinsics.lean"] ++ fs ++ ["rt/Runtime.lean"])
     let (env, decls) ← Lsc.frontendEnv src "prog.lean"
@@ -30,10 +31,12 @@ where
     if check && e1.size + e2.size > 0 then
       for e in e1 ++ e2 do IO.eprintln s!"lsc: effect-safety: {e}"
       return 2
-    match Lsc.CG.compileProgram decls with
+    match Lsc.CG.compileProgram decls (useRA := useRA) with
     | .error e => IO.eprintln s!"lsc: {e}"; return 1
-    | .ok img =>
+    | .ok (img, syms) =>
       IO.FS.writeBinFile out (Lsc.Elf.mkExec img)
+      IO.FS.writeFile (out ++ ".map") (String.join (syms.toList.map fun (o, n) =>
+        s!"{(Nat.toDigits 16 (Lsc.Elf.baseAddr + Lsc.Elf.hdrSize + o)).asString} {n}\n"))
       IO.Process.run { cmd := "chmod", args := #["+x", out] } |> discard
       IO.println s!"lsc: wrote {out} ({img.size + Lsc.Elf.hdrSize} bytes, {decls.size} IR decls in module)"
       return 0

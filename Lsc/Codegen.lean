@@ -6,6 +6,7 @@
 -/
 import Lean
 import Lsc.X64
+import Lsc.RegAlloc
 open Lean IR
 open Lsc.X64
 
@@ -15,6 +16,15 @@ structure FnCtx where
   name     : Name
   params   : Array Param
   bodyLbl  : Nat
+  /-- var idx → register (linear scan); absent ⇒ stack slot -/
+  homes    : Std.HashMap Nat Nat := {}
+  /-- registers this function uses (saved/restored: callee-saved ABI) -/
+  used     : Array Nat := #[]
+  /-- registers saved in the prologue / restored in every epilogue -/
+  saved    : Array Nat := #[]
+  /-- rbp displacement of the callee-save area / syscall-save area -/
+  saveBase : Int := 0
+  sysBase  : Int := 0
   deriving Inhabited
 
 structure CGState where
@@ -25,6 +35,7 @@ structure CGState where
   jps       : Std.HashMap Nat (Nat × Array Param) := {}
   globalsLbl : Nat := 0
   emitted   : Std.HashSet Name := {}
+  useRA     : Bool := true
 
 abbrev CG := ReaderT (Std.HashMap Name Decl) (StateT CGState (Except String))
 
@@ -49,11 +60,17 @@ def loc (f : FnCtx) (v : VarId) : Int :=
   | some k => 16 + 8 * (k : Int)
   | none   => -8 * (v.idx : Int)
 
-def loadVar (f : FnCtx) (r : Reg) (v : VarId) : CG Unit := asm (loadQ r rbp (loc f v))
+def loadVar (f : FnCtx) (r : Reg) (v : VarId) : CG Unit :=
+  match f.homes.get? v.idx with
+  | some s => if s == r then pure () else asm (movRR r s)
+  | none => asm (loadQ r rbp (loc f v))
 def loadArg (f : FnCtx) (r : Reg) : Arg → CG Unit
   | .var v => loadVar f r v
   | .erased => asm (movRI r 1)
-def storeVar (f : FnCtx) (v : VarId) (r : Reg := rax) : CG Unit := asm (storeQ rbp (loc f v) r)
+def storeVar (f : FnCtx) (v : VarId) (r : Reg := rax) : CG Unit :=
+  match f.homes.get? v.idx with
+  | some s => if s == r then pure () else asm (movRR s r)
+  | none => asm (storeQ rbp (loc f v) r)
 
 def argVar (f : FnCtx) (ys : Array Arg) (i : Nat) (r : Reg) : CG Unit := loadArg f r ys[i]!
 
@@ -104,11 +121,27 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   | "toUInt64" | "toUSize" => do argVar f ys 0 rax; return true
   | _ => return false
 
+def sysRegs : Array Reg := #[rdi, rsi, rdx, r10, r8, r9]
+
+/-- Generic syscall: `vals[i]` leaves syscall arg i in rax. Allocated registers that the syscall
+    ABI overwrites (rdi rsi r8 r9 r10) are saved to the frame and restored; rax = result. -/
+def emitSyscallWith (f : FnCtx) (nr : Nat) (vals : Array (CG Unit)) : CG Unit := do
+  let clob := f.used.filter (fun r => sysRegs.contains r)
+  for r in clob do asm (storeQ rbp (f.sysBase - 8 * (r : Int)) r)
+  for v in vals do v; asm (push rax)
+  for i in (List.range vals.size).reverse do asm (pop sysRegs[i]!)
+  asm do movRI rax nr; syscall
+  for r in clob do asm (loadQ r rbp (f.sysBase - 8 * (r : Int)))
+
 def emitSyscall (f : FnCtx) (ys : Array Arg) : CG Unit := do
-  -- syscall6 n a1..a6 w
-  argVar f ys 1 rdi; argVar f ys 2 rsi; argVar f ys 3 rdx
-  argVar f ys 4 r10; argVar f ys 5 r8; argVar f ys 6 r9; argVar f ys 0 rax
-  asm syscall
+  -- syscall6 n a1..a6 w : number may be dynamic
+  let clob := f.used.filter (fun r => sysRegs.contains r)
+  for r in clob do asm (storeQ rbp (f.sysBase - 8 * (r : Int)) r)
+  for i in [1:7] do argVar f ys i rax; asm (push rax)
+  argVar f ys 0 rax; asm (movRR r11 rax)
+  for i in (List.range 6).reverse do asm (pop sysRegs[i]!)
+  asm do movRR rax r11; syscall
+  for r in clob do asm (loadQ r rbp (f.sysBase - 8 * (r : Int)))
 
 /-- Compiler intrinsics: Lean declares them as `@[extern "lsc_*"] opaque LSC.*`. -/
 def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
@@ -120,23 +153,24 @@ def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   | "syscall6" => emitSyscall f ys; return true
   | "load8" => ld 8 | "load16" => ld 16 | "load32" => ld 32 | "load64" => ld 64
   | "store8" => st 8 | "store16" => st 16 | "store32" => st 32 | "store64" => st 64
-  | "xadd64" => do argVar f ys 0 rdi; argVar f ys 1 rax; asm (lockXadd rdi rax); return true
-  | "xchg64" => do argVar f ys 0 rdi; argVar f ys 1 rax; asm (xchgM rdi rax); return true
-  | "cas64" => do argVar f ys 0 rdi; argVar f ys 1 rax; argVar f ys 2 rsi; asm (lockCmpxchg rdi rsi); return true
+  | "xadd64" => do argVar f ys 0 rcx; argVar f ys 1 rax; asm (lockXadd rcx rax); return true
+  | "xchg64" => do argVar f ys 0 rcx; argVar f ys 1 rax; asm (xchgM rcx rax); return true
+  | "cas64" => do argVar f ys 0 rcx; argVar f ys 2 rdx; argVar f ys 1 rax; asm (lockCmpxchg rcx rdx); return true
   | "mfence" => do asm mfence; argVar f ys 0 rax; return true
   | "pause" => do asm pause; argVar f ys 0 rax; return true
   | "rdtsc" => do asm (do lfence; rdtsc; shlI rdx 32; orRR rax rdx); return true
   | "futexWait" => do  -- futex(addr, FUTEX_WAIT, expected, NULL)
-      argVar f ys 0 rdi; asm (movRI rsi 0); argVar f ys 1 rdx; asm (do movRI r10 0; movRI rax 202; syscall)
+      emitSyscallWith f 202 #[argVar f ys 0 rax, asm (movRI rax 0), argVar f ys 1 rax, asm (movRI rax 0)]
       return true
   | "futexWake" => do  -- futex(addr, FUTEX_WAKE, n)
-      argVar f ys 0 rdi; asm (movRI rsi 1); argVar f ys 1 rdx; asm (do movRI r10 0; movRI rax 202; syscall)
+      emitSyscallWith f 202 #[argVar f ys 0 rax, asm (movRI rax 1), argVar f ys 1 rax, asm (movRI rax 0)]
       return true
   | "after" => do argVar f ys 1 rax; return true
   | "globals" => do let g := (← get).globalsLbl; asm (leaRip rax g); return true
   | "writeStr" => do   -- write(fd, s.data, s.size-1)
-      argVar f ys 1 rsi; asm (do loadQ rdx rsi 8; subRI rdx 1; addRI rsi 32)
-      argVar f ys 0 rdi; asm (do movRI rax 1; syscall)
+      emitSyscallWith f 1 #[argVar f ys 0 rax,
+        do argVar f ys 1 rax; asm (addRI rax 32),
+        do argVar f ys 1 rax; asm (do loadQ rax rax 8; subRI rax 1)]
       return true
   | _ => fail s!"unknown intrinsic {c}"
 
@@ -209,14 +243,16 @@ def parallelAssign (f : FnCtx) (dsts : Array Param) (ys : Array Arg) : CG Unit :
   for y in ys do loadArg f rax y; asm (push rax)
   for p in dsts.reverse do asm (pop rax); storeVar f p.x
 
-def epilogue : AsmM Unit := do movRR rsp rbp; pop rbp; ret
+def epilogueF (f : FnCtx) : AsmM Unit := do
+  for r in f.saved do loadQ r rbp (f.saveBase - 8 * (r : Int))
+  movRR rsp rbp; pop rbp; ret
 
 partial def emitBody (f : FnCtx) : FnBody → CG Unit
   | .vdecl x ty (.fap c ys) (.ret (.var r)) =>
     if c == f.name && r == x && ys.size == f.params.size then do
       parallelAssign f f.params ys; asm (jmp f.bodyLbl)
     else do
-      lowerExpr f ty (.fap c ys); storeVar f x; asm epilogue
+      lowerExpr f ty (.fap c ys); storeVar f x; asm (epilogueF f)
   | .vdecl x ty e b => do lowerExpr f ty e; storeVar f x; emitBody f b
   | .jdecl j xs v b => do
       let l ← asm newLabel
@@ -233,7 +269,7 @@ partial def emitBody (f : FnCtx) : FnBody → CG Unit
       loadVar f rcx x; loadVar f rdx y; asm (storeW w rcx (8+8*n+off) rdx); emitBody f b
   | .setTag x cidx b => do loadVar f rcx x; asm (do movRI rdx cidx; store8 rcx 7 rdx); emitBody f b
   | .inc _ _ _ _ b | .dec _ _ _ _ b | .del _ b => emitBody f b   -- no RC: arena lifetime
-  | .ret a => do loadArg f rax a; asm epilogue
+  | .ret a => do loadArg f rax a; asm (epilogueF f)
   | .unreachable => asm ud2
   | .case _ x xty alts => do
       loadVar f rax x
@@ -265,20 +301,42 @@ partial def maxVarBody : FnBody → Nat
   | .ret _ | .jmp .. | .unreachable => 0
   | b => maxVarBody b.body
 
+partial def hasSyscall : FnBody → Bool
+  | .vdecl _ _ (.fap c _) b =>
+    [`LSC.syscall6, `LSC.futexWait, `LSC.futexWake, `LSC.writeStr].contains c || hasSyscall b
+  | .vdecl _ _ _ b => hasSyscall b
+  | .jdecl _ _ v b => hasSyscall v || hasSyscall b
+  | .case _ _ _ alts => alts.any (fun a => hasSyscall a.body)
+  | .ret _ | .jmp .. | .unreachable => false
+  | b => hasSyscall b.body
+
 def emitFn (n : Name) : CG Unit := do
   let some d := (← read).get? n | fail s!"unsupported callee `{n}` (no IR in this program)"
   let .fdecl _ xs _ body _ := d | fail s!"`{n}` is extern without lowering"
   let l ← funLabel n
   let bl ← asm newLabel
-  let f : FnCtx := { name := n, params := xs, bodyLbl := bl }
-  let frame := ((maxVarBody body + 2) * 8 + 15) / 16 * 16
-  asm do bind l; push rbp; movRR rbp rsp; subRI rsp frame; bind bl
+  let homes := if (← get).useRA then Lsc.RA.allocate n xs body else {}
+  let used0 := Lsc.RA.allocatable.filter (fun r => homes.toList.any (·.2 == r))
+  -- syscall argument setup overwrites rdi rsi r8 r9 r10: those are callee-saved in our ABI,
+  -- so a function containing a syscall must preserve them for its caller too.
+  let saveSet := if hasSyscall body then
+      Lsc.RA.allocatable.filter (fun r => used0.contains r || [6,7,8,9,10].contains r) else used0
+  let mv := maxVarBody body + xs.foldl (fun m p => max m p.x.idx) 0 + 1
+  let saveBase : Int := -8 * (mv : Int)            -- slots for r = 0..15 below var slots
+  let sysBase : Int := saveBase - 8 * 16
+  let frame := ((mv + 34) * 8 + 15) / 16 * 16
+  let f : FnCtx := { name := n, params := xs, bodyLbl := bl, homes, used := used0, saved := saveSet, saveBase, sysBase }
+  asm do bind l; push rbp; movRR rbp rsp; subRI rsp frame
+  for r in saveSet do asm (storeQ rbp (saveBase - 8 * (r : Int)) r)
+  for k in [0:xs.size] do
+    if let some r := homes.get? xs[k]!.x.idx then asm (loadQ r rbp (16 + 8 * (k : Int)))
+  asm (bind bl)
   emitBody f body
 
 def leStr (n w : Nat) : List UInt8 := (List.range w).map fun i => ((n >>> (8*i)) % 256).toUInt8
 
 /-- Whole-program compile starting at `LscRt.start`. Returns flat image (code+data) and entry offset 0. -/
-def compileProgram (decls : Array Decl) (globalsSize : Nat := 65536) : Except String ByteArray := do
+def compileProgram (decls : Array Decl) (globalsSize : Nat := 65536) (useRA : Bool := true) : Except String (ByteArray × Array (Nat × Name)) := do
   let m : Std.HashMap Name Decl := decls.foldl (fun m d => m.insert d.name d) {}
   let prog : CG Unit := do
     let g ← asm newLabel
@@ -304,7 +362,9 @@ def compileProgram (decls : Array Decl) (globalsSize : Nat := 65536) : Except St
       while (← pos) % 64 != 0 do byte 0
       bind g
       for _ in [0:globalsSize] do byte 0
-  let (_, s) ← (prog.run m).run {}
-  X64.resolve s.asm
+  let (_, s) ← (prog.run m).run { useRA }
+  let img ← X64.resolve s.asm
+  let syms := s.funLabels.toArray.filterMap fun (n, l) => (s.asm.labels.get? l).map (·, n)
+  return (img, syms.qsort (·.1 < ·.1))
 
 end Lsc.CG
