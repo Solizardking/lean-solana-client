@@ -14,7 +14,7 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 |---|---|---|
 | **P0** | Own backend: Lean IR → x86-64 → static ELF, tiny Lean runtime, futex SPSC ring ping-pong | ✅ done ([PHASE0.md](PHASE0.md)) |
 | **P0.5** | Effect checker, register allocation, inlining, closures, Array/ByteArray, W^X ELF, streaming at C speed | ✅ done ([PHASE05.md](PHASE05.md)) |
-| **P1** | SHA-256 / SHA-512 / ed25519 on ByteArray, SIMD intrinsics, crypto benchmarks | 🚧 in progress ([PHASE1.md](PHASE1.md)) |
+| **P1** | SHA-256 / SHA-512 / ed25519 on ByteArray, SIMD intrinsics, crypto benchmarks | ✅ done: correct, slower than tuned C ([PHASE1.md](PHASE1.md)) |
 | P2 | QUIC + TLS 1.3 (send transactions to the leader TPU) | ⏳ pending |
 | P3 | Gossip, shreds, erasure coding | ⏳ pending |
 | P4 | Replay, SVM, accounts DB | ⏳ pending |
@@ -76,21 +76,41 @@ Two processes on separate cores of an 8 vCPU Xeon VM (Linux 6.12). Ranges are mi
 
 **Caveat:** the C baseline (`evidence/c-baseline-throwaway/pp.c`, comparison only, never linked) does **not** use cached head/tail indices, which lsc's ring does. A C ring with the same trick would likely be faster. Earlier, under different machine conditions, the same C binary measured 6.6–9 ns/msg on the stream test.
 
+### Phase 1: crypto (pure Lean, compiled by lsc)
+
+| Metric | lsc scalar | lsc AVX2 | Reference (same machine, not linked) |
+|---|---|---|---|
+| SHA-256 | 113–130 MB/s | 301–338 MB/s (8 messages in parallel) | openssl 1,867–1,878 MB/s (SHA-NI) |
+| SHA-512 | 150–164 MB/s | — | openssl 830–836 MB/s |
+| ed25519 verify | 2,892–3,007 /s | — | openssl 11.0–11.4k/s · libsodium 22.2–23.6k/s |
+| ed25519 sign | 2,488–2,608 /s | — | openssl 27.5–30.8k/s · libsodium 57.8–60.3k/s |
+
+Correctness:
+- **SHA-2:** the FIPS 180-4 vectors (including the empty input, `"abc"` and 1M `'a'`) and every length 0..300 match hashlib.
+- **ed25519:** all RFC 8032 §7.1 vectors pass (keygen, sign, verify); tampered R, S and message are rejected, as is S + L malleability, and 200 random cross-checks against libsodium pass.
+
+Speed is the open gap: no SHA-NI yet, and no precomputed tables for signing. Details and the constant-time notes are in [PHASE1.md](PHASE1.md).
+
 ## Intrinsics
 
 Effectful intrinsics take and return a `UInt64` sequencing token, and the effect checker enforces the chain (`rt/Intrinsics.lean`):
 
-`syscall6` · `load8/16/32/64` · `store8/16/32/64` · `xadd64` · `xchg64` · `cas64` · `mfence` · `pause` · `rdtsc` · `futexWait` · `futexWake` · `writeStr`. The pure ones are `after` (token join) and `globals` (the bss base).
+`syscall6` · `load8/16/32/64` · `store8/16/32/64` · `xadd64` · `xchg64` · `cas64` · `mfence` · `pause` · `rdtsc` · `futexWait` · `futexWake` · `writeStr` · `bytesPtr` · `bytesAlloc`.
+
+**SIMD** (AVX2/SSE, VEX-encoded by lsc, with explicit vector registers v0–v15 as token-threaded machine state): `vload`/`vstore` (256-bit), `vload128`/`vstore128`, `vbcast32`, `vadd32`, `vadd64`, `vadd32m`, `vxor`, `vand`, `vor`, `vandn`, `vshufb`, `vsrl32`, `vsll32`, `vsrl64`, `vsll64`.
+
+**Pure** (single instructions): `after` (token join), `afterBytes`, `globals` (the bss base), `bswap32/64`, `rotr32/64`, `mulHi` (high 64 bits of the 128-bit product), `strData`, `strLen`.
 
 ## Supported / unsupported
 
-**Supported:** `UInt8/16/32/64`, `USize`, `Bool`, small `Nat` (tagged, < 2^62), structures and inductives (ctor/proj/sproj/case), self tail calls compiled to loops, join points, closures (`pap`/`ap` with exact, under- and over-application), `Array` and `ByteArray` (persistent, O(1) for linear use), string literals, and `--no-ra`/`--no-inline` modes.
+**Supported:** `UInt8/16/32/64`, `USize`, `Bool`, small `Nat` (tagged, < 2^62), structures and inductives (ctor/proj/sproj/case), self tail calls compiled to loops, join points, closures (`pap`/`ap` with exact, under- and over-application), `Array` and `ByteArray` (persistent, O(1) for linear use), string literals, SHA-256/SHA-512/ed25519 (`prog/crypto/`), AVX2 vector intrinsics, and `--no-ra`/`--no-inline` modes.
 
 **Not yet:** bignum `Nat`, reference counting/GC (the arena is never freed), `Float`, `String` operations beyond literals, multi-module imports (sources are concatenated), mutual tail calls, and the Lean panic runtime (panics trap with `ud2`).
 
 ## Limits (honest)
 
-- Memory is a 16 GiB `MAP_NORESERVE` bump arena with no free. Each array update allocates a 48 B version handle (~45 ns/op).
+- Memory is a 16 GiB `MAP_NORESERVE` bump arena with no free. Each array update allocates a 48 B version handle (~45 ns/op), and an ed25519 verify allocates about 394 KB, so crypto loops rewind the arena per operation (`CU.arenaMark`/`arenaReset`).
+- The crypto runs 4–23× slower than openssl/libsodium. Its constant-time behaviour is by construction only, not audited.
 - `Nat` overflow past 2^62 traps instead of promoting to a bignum.
 - The crypto is unaudited and not for real keys (see [SECURITY.md](SECURITY.md)).
 - There is no networking yet. Nothing here talks to any Solana cluster.
@@ -101,6 +121,7 @@ Effectful intrinsics take and return a `UInt64` sequencing token, and the effect
 # Lean v4.36.0 via elan (see lean-toolchain), Linux x86-64
 lake build
 ./tests/run_effects.sh && ./tests/run_closures.sh && ./tests/run_arrays.sh
+./tests/run_sha.sh && ./tests/run_ed25519.sh        # needs python3 (+ PyNaCl) as a test oracle
 ./.lake/build/bin/lsc build out/pingpong prog/pp_lib.lean prog/pingpong.lean && ./out/pingpong
 ./.lake/build/bin/lsc build out/stream   prog/pp_lib.lean prog/stream.lean   && ./out/stream
 file out/pingpong   # ELF 64-bit LSB executable, statically linked
@@ -121,13 +142,14 @@ file out/pingpong   # ELF 64-bit LSB executable, statically linked
 | `Lsc/Elf.lean` | static ELF writer (R-X text, RW bss) |
 | `rt/` | intrinsic declarations and the Lean runtime (allocator, arrays, start) |
 | `prog/` | ring library, ping-pong, stream, and micro-benchmarks |
-| `tests/` | effect, closure and array tests |
+| `prog/crypto/` | SHA-2, AVX2 8-way SHA-256, ed25519 (`*_gen.lean` are generated by `scripts/gen_*.py`), benchmarks |
+| `tests/` | effect, closure, array, SHA and ed25519 tests (RFC 8032 vectors in `tests/crypto/vectors/`) |
 | `evidence/` | raw benchmark output, strace, and the throwaway C baseline |
 | `visuals/`, `scripts/visuals/` | charts, plus the script that regenerates the claim chart |
 
 ## Roadmap
 
-1. **P1:** SHA-256/512 and ed25519 sign/verify (RFC 8032), SIMD intrinsics (SSE2/AVX2), and crypto benchmarks against reference implementations.
+1. **P1.5, crypto speed:** SHA-NI intrinsics, 4-way AVX2 SHA-512, fixed-base tables for signing, a mulx/adx field, batch verify, and dudect-style timing tests.
 2. Memory: uniqueness/region policy, then RC, so linear updates stop allocating.
 3. **P2:** QUIC + TLS 1.3 over raw sockets (syscall intrinsics), enough to submit a transaction.
 4. **P3–P5:** gossip, shreds and erasure coding, replay/SVM/accounts DB, voting. This is the real test of “easy”.
