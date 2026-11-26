@@ -101,8 +101,10 @@ remains **unproven** until run on such a host.
   grows past the entrypoint here.
 - PruneMessage is counted, not parsed; DuplicateShred and Restart*
   CrdsData variants fail closed.
-- **P2 (QUIC + TLS 1.3 transaction submit) is untouched** and still the
-  next big phase: the crypto half (AES-128-GCM, X25519, HKDF) already
-  landed in P2 step 1; the QUIC transport itself (packet protection,
-  frames, streams over these same UDP primitives) is the remaining work.
+- **P2 (QUIC + TLS 1.3 transaction submit) landed upstream in parallel**
+  with this work (QUIC v1 client + TLS 1.3 handshake in pure Lean, TPU
+  transfer landing on a local agave validator — see PHASE2.md), so the
+  submit leg is no longer outstanding. What the two halves do not yet do
+  together: submit *through* gossip-discovered leaders — the gossip peer
+  table and the QUIC TPU client are separate programs today.
 - Shreds / erasure coding (rest of P3) not started.
