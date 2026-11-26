@@ -1,72 +1,105 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>lean-solana-client · live</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-:root{--bg:#07090d;--panel:#0e1219;--panel2:#121823;--line:#1d2633;--fg:#e6edf3;--mut:#8b98a9;--dim:#5b6676;
---lsc:#36e2b4;--lscx8:#7cf7d4;--c:#f59e42;--ccached:#ffcf6e;--openssl:#7aa2ff;--sodium:#c084fc;--bad:#ff5d6c;--ok:#36e2b4}
-*{box-sizing:border-box}body{margin:0;background:radial-gradient(1200px 600px at 10% -10%,#10201c 0,transparent 60%),var(--bg);color:var(--fg);
-font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Inter,sans-serif}
-.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
-.wrap{max-width:1380px;margin:0 auto;padding:22px 24px 40px}
-header{display:flex;gap:24px;align-items:flex-start;justify-content:space-between;flex-wrap:wrap}
-h1{margin:0;font-size:26px;letter-spacing:-.02em}h1 b{color:var(--lsc)}
-.quote{margin:8px 0 0;max-width:820px;color:var(--mut);font-size:14px}.quote q{color:#c9d4e0;font-style:italic}
-.quote a{color:var(--openssl);text-decoration:none}
-.live{display:flex;align-items:center;gap:10px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:10px 14px}
-.dot{width:10px;height:10px;border-radius:50%;background:var(--bad)}.dot.on{background:var(--ok);box-shadow:0 0 0 0 rgba(54,226,180,.7);animation:pulse 1.4s infinite}
-@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(54,226,180,.6)}70%{box-shadow:0 0 0 10px rgba(54,226,180,0)}100%{box-shadow:0 0 0 0 rgba(54,226,180,0)}}
-.machine{margin:14px 0 18px;display:flex;flex-wrap:wrap;gap:8px}
-.chip{background:var(--panel);border:1px solid var(--line);border-radius:999px;padding:4px 10px;color:var(--mut);font-size:12px}.chip b{color:var(--fg);font-weight:600}
-.grid{display:grid;gap:16px}.g2{grid-template-columns:1.15fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
-@media(max-width:1100px){.g2,.g3,.g4{grid-template-columns:1fr}}
-.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:16px;padding:16px 18px;position:relative;overflow:hidden}
-.card h2{margin:0 0 2px;font-size:15px;letter-spacing:.01em}.card h3{margin:0 0 8px;font-size:13px;color:var(--mut);font-weight:500}
+/* visual language after darkx402.com: violet/teal on near-black purple, Cormorant display, Inter body, JetBrains Mono labels */
+:root{--bg:oklch(12% .02 290);--panel:oklch(15.5% .025 290);--panel2:oklch(17% .028 290);--line:oklch(27% .04 290);--line2:oklch(22% .03 290);
+--fg:oklch(94% .012 290);--mut:oklch(68% .03 290);--dim:oklch(52% .03 290);--primary:oklch(62% .21 293);--accent:oklch(79% .13 180);
+--lsc:#8b5cf6;--lscx8:#b9a2ff;--c:#e0b040;--ccached:#f3d27a;--openssl:#4fd9c8;--sodium:#ee6b8a;--bad:oklch(65% .2 22);--ok:oklch(76% .15 160);--warn:oklch(80% .14 85);
+--serif:"Cormorant Garamond","Iowan Old Style",Georgia,serif;--sans:Inter,ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif;--monof:"JetBrains Mono",ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+*{box-sizing:border-box}html{background:var(--bg)}
+body{margin:0;color:var(--fg);font:14px/1.55 var(--sans);background:
+ radial-gradient(900px 420px at 50% -120px,oklch(30% .12 293 / .55),transparent 70%),
+ radial-gradient(700px 380px at 100% 0,oklch(40% .1 180 / .12),transparent 70%),var(--bg);min-height:100vh}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.mono{font-family:var(--monof)}
+nav{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:22px;padding:12px 28px;background:oklch(10% .02 290 / .82);backdrop-filter:blur(12px);border-bottom:1px solid var(--line2)}
+.logo{display:flex;align-items:center;gap:10px;font:500 11px/1.05 var(--monof);letter-spacing:.32em;color:var(--fg)}
+.orb{width:14px;height:22px;border-radius:7px;background:linear-gradient(180deg,var(--primary),var(--accent));box-shadow:0 0 14px oklch(62% .21 293 / .6)}
+nav .links{display:flex;gap:20px;color:var(--mut);font-size:13px}nav .links a{color:var(--mut)}nav .links a:hover{color:var(--fg);text-decoration:none}
+nav .sp{flex:1}
+.wrap{max-width:1240px;margin:0 auto;padding:44px 28px 40px}
+header{display:flex;gap:28px;align-items:flex-end;justify-content:space-between;flex-wrap:wrap}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid oklch(79% .13 180 / .45);color:var(--accent);background:oklch(79% .13 180 / .06);border-radius:999px;padding:2px 10px;font-size:11.5px}
+h1{margin:14px 0 0;font:400 clamp(38px,5.2vw,64px)/1.05 var(--serif);letter-spacing:-.01em}
+.grad{background:linear-gradient(90deg,oklch(66% .2 293),oklch(79% .13 180));-webkit-background-clip:text;background-clip:text;color:transparent}
+.quote{margin:16px 0 0;max-width:760px;color:var(--mut);font-size:15.5px;line-height:1.6}.quote q{color:var(--fg);font-style:normal}
+.live{display:flex;align-items:center;gap:12px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:12px 16px;min-width:250px}
+.dot{width:9px;height:9px;border-radius:50%;background:var(--bad)}.dot.on{background:var(--ok);animation:pr 1.6s infinite}
+@keyframes pr{0%{box-shadow:0 0 0 0 oklch(76% .15 160 / .6)}70%{box-shadow:0 0 0 10px oklch(76% .15 160 / 0)}100%{box-shadow:0 0 0 0 oklch(76% .15 160 / 0)}}
+.checks{margin:22px 0 0;display:flex;flex-wrap:wrap;gap:6px 18px;align-items:center;border:1px solid var(--line);background:oklch(14% .022 290 / .8);border-radius:10px;padding:11px 16px;font-size:12.5px;color:var(--fg)}
+.checks .ck{display:inline-flex;align-items:center;gap:7px}.checks .ck i{width:6px;height:6px;border-radius:50%;background:var(--ok);display:inline-block}
+.checks .ck.no i{background:var(--dim)}.checks .tot{margin-left:auto;color:var(--mut);font-family:var(--monof);font-size:11.5px}
+.machine{margin:12px 0 4px;display:flex;flex-wrap:wrap;gap:6px}
+.chip{background:oklch(15% .022 290);border:1px solid var(--line2);border-radius:6px;padding:3px 9px;color:var(--mut);font-size:11.5px;font-family:var(--monof)}.chip b{color:var(--fg);font-weight:500}
+.grid{display:grid;gap:14px}.g2{grid-template-columns:1.15fr 1fr}.g3{grid-template-columns:repeat(3,1fr)}.g4{grid-template-columns:repeat(4,1fr)}
+@media(max-width:1100px){.g2,.g3,.g4{grid-template-columns:1fr}nav .links{display:none}}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:10px;padding:18px 20px;position:relative;overflow:hidden;animation:rise .7s cubic-bezier(.2,.8,.2,1) both}
+.card:hover{border-color:oklch(40% .08 293)}
+.card::before{content:"";position:absolute;inset:0 0 auto 0;height:1px;background:linear-gradient(90deg,transparent,oklch(62% .21 293 / .5),oklch(79% .13 180 / .4),transparent)}
+@keyframes rise{from{opacity:0;transform:translateY(10px)}to{opacity:1;transform:none}}
+.grid>.card:nth-child(2){animation-delay:.08s}.grid>.card:nth-child(3){animation-delay:.16s}.grid>.card:nth-child(4){animation-delay:.24s}
+.card h2{margin:0 0 3px;font:500 24px/1.15 var(--serif);letter-spacing:.005em}.card h3{margin:0 0 10px;font-size:12.5px;color:var(--mut);font-weight:400}
 .sub{color:var(--dim);font-size:12px}
-.section{margin:26px 0 10px;display:flex;align-items:baseline;gap:12px}.section h2{margin:0;font-size:18px}.section span{color:var(--mut);font-size:13px}
-.big{display:grid;grid-template-columns:repeat(3,1fr);gap:12px;margin:10px 0 4px}
-.stat{background:#0a0e14;border:1px solid var(--line);border-radius:12px;padding:12px}
-.stat .k{color:var(--mut);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
-.stat .v{font-size:34px;font-weight:700;letter-spacing:-.02em;font-variant-numeric:tabular-nums}.stat .u{font-size:13px;color:var(--mut);margin-left:4px;font-weight:500}
-.now{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut)}.tag{border-radius:6px;padding:2px 7px;font-size:12px;font-weight:600;color:#06110d}
+.section{margin:40px 0 14px}.section .lab{font:500 11px var(--monof);letter-spacing:.32em;text-transform:uppercase;color:var(--accent)}
+.section h2{margin:6px 0 2px;font:400 32px/1.1 var(--serif)}.section span{color:var(--mut);font-size:13px}
+.big{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:12px 0 6px}
+.stat{background:oklch(11% .02 290);border:1px solid var(--line2);border-radius:8px;padding:12px 14px}
+.stat .k{color:var(--mut);font:500 10px var(--monof);text-transform:uppercase;letter-spacing:.22em}
+.stat .v{font:500 40px/1.1 var(--serif);font-variant-numeric:tabular-nums;margin-top:4px}.stat .u{font:13px var(--sans);color:var(--mut);margin-left:4px}
+.now{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--mut);flex-wrap:wrap}.tag{border-radius:5px;padding:1px 7px;font:500 11.5px var(--monof);color:#0b0910}
 canvas{width:100%;display:block}
-.bars{display:flex;flex-direction:column;gap:7px;margin-top:6px}
-.bar{display:grid;grid-template-columns:150px 1fr 120px;align-items:center;gap:10px;cursor:pointer;border-radius:8px;padding:3px 4px}
-.bar:hover{background:#ffffff08}.bar.run{background:#36e2b412;outline:1px solid #36e2b444}.bar.pin{outline:1px dashed #ffcf6e}
-.bar .lbl{font-size:12px;color:#c9d4e0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
-.bar .trk{height:14px;background:#0a0e14;border-radius:7px;overflow:hidden;border:1px solid #18202b}
-.bar .fill{height:100%;width:0;border-radius:7px;transition:width .35s cubic-bezier(.2,.8,.2,1)}
-.bar .val{font-size:13px;text-align:right;font-variant-numeric:tabular-nums}.bar .val small{color:var(--mut)}
-.badge{font-size:10px;padding:1px 6px;border-radius:6px;margin-left:6px;vertical-align:1px}
-.badge.ok{background:#36e2b422;color:var(--ok)}.badge.no{background:#ff5d6c22;color:var(--bad)}
-.ratio{margin-top:8px;font-size:12px;color:var(--mut)}.ratio b{color:var(--fg)}
-.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:6px}.legend i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:5px;vertical-align:-1px}
-.raw{height:150px;overflow:hidden;font-size:11.5px;color:#9fb0c3;white-space:pre;mask-image:linear-gradient(180deg,transparent,#000 30%)}
-.caveats li{margin:4px 0;color:#c2ccd8}.caveats{padding-left:18px;margin:6px 0 0}
-footer{margin-top:20px;color:var(--dim);font-size:12px}
-.pp-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:13px}
-.pp-table th{color:var(--mut);font-weight:500;text-align:right;padding:6px 8px;border-bottom:1px solid var(--line);font-size:12px}
-.pp-table th:first-child,.pp-table td:first-child{text-align:left}
-.pp-table td{padding:7px 8px;text-align:right;border-bottom:1px solid #151c26;cursor:pointer}
-.pp-table tr.run td{background:#36e2b40f}.pp-table tr.pin td{background:#ffcf6e10}
-.pp-table tr:hover td{background:#ffffff08}
-.sw{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:7px}
-.flash{animation:fl .5s}@keyframes fl{from{color:#fff;text-shadow:0 0 8px #36e2b4}to{}}
-.hint{color:var(--dim);font-size:11.5px;margin-top:6px}
-</style></head><body><div class="wrap">
+.bars{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.bar{display:grid;grid-template-columns:150px 1fr 120px;align-items:center;gap:10px;cursor:pointer;border-radius:6px;padding:4px 5px;transition:background .15s}
+.bar:hover{background:oklch(62% .21 293 / .07)}.bar.run{background:oklch(62% .21 293 / .1);box-shadow:inset 0 0 0 1px oklch(62% .21 293 / .45)}.bar.pin{box-shadow:inset 0 0 0 1px var(--warn)}
+.bar .lbl{font-size:12px;color:var(--fg);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.bar .trk{height:10px;background:oklch(11% .02 290);border-radius:5px;overflow:hidden;border:1px solid var(--line2)}
+.bar .fill{height:100%;width:0;border-radius:5px;transition:width .45s cubic-bezier(.2,.8,.2,1);box-shadow:0 0 10px currentColor}
+.bar .val{font:12.5px var(--monof);text-align:right;font-variant-numeric:tabular-nums}.bar .val small{color:var(--mut)}
+.badge{font:10px var(--monof);padding:1px 5px;border-radius:4px;margin-left:6px;vertical-align:1px}
+.badge.ok{background:oklch(76% .15 160 / .14);color:var(--ok)}.badge.no{background:oklch(65% .2 22 / .16);color:var(--bad)}
+.ratio{margin-top:10px;font-size:12px;color:var(--mut)}.ratio b{color:var(--fg)}
+.legend{display:flex;gap:14px;flex-wrap:wrap;font-size:12px;color:var(--mut);margin-top:6px}.legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+.raw{height:160px;overflow:hidden;font:11px/1.55 var(--monof);color:var(--mut);white-space:pre;mask-image:linear-gradient(180deg,transparent,#000 30%);position:relative}
+.raw::after{content:"";position:absolute;left:0;right:0;height:40px;top:-40px;background:linear-gradient(180deg,transparent,oklch(79% .13 180 / .07),transparent);animation:scan 3.2s linear infinite}
+@keyframes scan{to{top:100%}}
+.edges .lab,.proven .lab{font:500 10.5px var(--monof);letter-spacing:.3em;text-transform:uppercase;margin-bottom:8px}
+.edges .lab{color:var(--bad)}.proven .lab{color:var(--ok)}
+.caveats li{margin:5px 0;color:oklch(86% .015 290)}.caveats{padding-left:18px;margin:6px 0 0}.caveats b{color:var(--fg)}
+footer{margin-top:44px;border-top:1px solid var(--line2);padding-top:22px;color:var(--dim);font-size:12px;display:grid;grid-template-columns:1.4fr 1fr;gap:20px}
+footer .tag2{font:400 22px var(--serif);color:var(--fg);margin-bottom:6px}footer .lab{font:500 10.5px var(--monof);letter-spacing:.3em;color:var(--mut);text-transform:uppercase;margin-bottom:6px}
+.pp-table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums;font-size:12.5px}
+.pp-table th{color:var(--mut);font:500 10px var(--monof);letter-spacing:.14em;text-transform:uppercase;text-align:right;padding:6px 8px;border-bottom:1px solid var(--line)}
+.pp-table th:first-child,.pp-table td:first-child{text-align:left;font-family:var(--sans);white-space:nowrap;font-size:12px}
+.pp-table td{padding:7px 8px;text-align:right;border-bottom:1px solid var(--line2);cursor:pointer;font-family:var(--monof)}
+.pp-table tr.run td{background:oklch(62% .21 293 / .1)}.pp-table tr.pin td{background:oklch(80% .14 85 / .08)}
+.pp-table tr:hover td{background:oklch(62% .21 293 / .06)}
+.sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:8px}
+.hint{color:var(--dim);font-size:11.5px;margin-top:8px}
+#banner{display:none;margin:18px 0 0;padding:11px 16px;border-radius:10px;border:1px solid oklch(80% .14 85 / .4);background:oklch(80% .14 85 / .07);color:oklch(88% .1 85);font-size:13px}
+</style></head><body>
+<nav><div class="logo"><span class="orb"></span><span>LEAN<br>SOLANA</span></div>
+ <div class="links"><a href="#pingpong">Ping-pong</a><a href="#stream">Streaming</a><a href="#crypto">Crypto</a><a href="#edges">Honest edges</a><a href="https://github.com/Solizardking/lean-solana-client" target="_blank" rel="noopener">GitHub</a></div>
+ <div class="sp"></div><div class="mono sub" id="navclock">—</div></nav>
+<div class="wrap">
 <header>
- <div>
-  <h1><b>lean-solana-client</b> · live</h1>
+ <div style="max-width:800px">
+  <span class="pill">● live · pure Lean · own compiler · no libc</span>
+  <h1>lean-solana-client, <span class="grad">measured live.</span></h1>
   <p class="quote"><q>A lean solana client would be easy to build if you build your own no dependencies lean =&gt; machine compiler and just use a raw low level futex for ipc</q>
    — <a href="https://x.com/toly/status/2125996862952083828" target="_blank" rel="noopener">@toly</a>. Built by <a href="https://x.com/0rdlibrary" target="_blank" rel="noopener">@0rdlibrary</a>:
    <span class="mono">lsc</span>, a pure-Lean Lean IR → x86-64 compiler emitting static ELFs with no libc. Everything below is the real binaries running <i>right now</i>.</p>
  </div>
- <div class="live"><div id="dot" class="dot"></div><div><div id="livetxt" class="mono" style="font-size:13px">connecting…</div>
+ <div class="live"><div id="dot" class="dot"></div><div><div id="livetxt" class="mono" style="font-size:12.5px">connecting…</div>
   <div class="sub mono" id="rate">— batches/s</div><div class="sub" id="role">&nbsp;</div></div></div>
 </header>
-<div id="banner" style="display:none;margin:14px 0 0;padding:10px 14px;border-radius:12px;border:1px solid #f0b42966;background:#f0b42914;color:#ffd98a;font-size:13px"></div>
+<div class="checks" id="checks"><span class="ck no"><i></i>waiting for the first batches…</span></div>
+<div id="banner"></div>
 <div class="machine" id="machine"></div>
 
-<div class="section"><h2>Ping-pong round trip</h2><span>two processes, shared mmap, two SPSC rings; 1 message out, 1 back. Lower latency / higher round-trips/s is better.</span></div>
+<div class="section" id="pingpong"><div class="lab">IPC · futex / shmem</div><h2>Ping-pong round trip</h2><span>two processes, shared mmap, two SPSC rings; 1 message out, 1 back. Lower latency / higher round-trips/s is better.</span></div>
 <div class="grid g2">
  <div class="card">
   <div class="now" id="ringnow">waiting for the ring lane…</div>
@@ -82,24 +115,26 @@ footer{margin-top:20px;color:var(--dim);font-size:12px}
  <div class="card">
   <h2>All ring modes · latest slice</h2><h3>busy-poll spins on the ring; futex sleeps in the kernel (spin=0); hybrid spins 4096 pauses then futex-waits. Click a row to loop it.</h3>
   <table class="pp-table" id="pptable"><thead><tr><th>pingpong</th><th>rt/s</th><th>p50 ns</th><th>p99 ns</th><th>p99.9 ns</th><th>RTTs</th></tr></thead><tbody></tbody></table>
-  <div style="margin-top:16px"><h2>Streaming one-way</h2><h3>ns per message, producer → consumer, checksum verified. Lower is better.</h3>
+  <div style="margin-top:18px" id="stream"><h2>Streaming one-way</h2><h3>ns per message, producer → consumer, checksum verified. Lower is better.</h3>
   <div class="bars" id="streambars"></div></div>
  </div>
 </div>
 
-<div class="section"><h2>P1 crypto</h2><span>pure Lean compiled by lsc (+ AVX2 intrinsics), versus openssl and libsodium running in the same session. Higher is better. Output checked every batch.</span></div>
-<div class="grid g4" id="crypto"></div>
+<div class="section" id="crypto"><div class="lab">P1 · pure-Lean crypto</div><h2>Crypto throughput</h2><span>pure Lean compiled by lsc (+ AVX2 intrinsics), versus openssl and libsodium running in the same session. Higher is better. Output checked every batch.</span></div>
+<div class="grid g4" id="cryptogrid"></div>
 
-<div class="grid g2" style="margin-top:16px">
- <div class="card"><h2>Caveats (read these)</h2><ul class="caveats" id="caveats"></ul></div>
+<div class="section" id="edges"><div class="lab">Read these</div><h2>Honest edges</h2><span>what the numbers do and don't say</span></div>
+<div class="grid g2">
+ <div class="card edges"><div class="lab">Honest edges · caveats</div><ul class="caveats" id="caveats"></ul></div>
  <div class="card"><h2>Raw stdout, as it arrives</h2><h3>every number above is parsed from lines like these</h3><div class="raw mono" id="raw"></div></div>
 </div>
-<footer id="foot"></footer>
+<footer><div><div class="tag2">What runs here is what's measured.</div><div id="foot"></div></div>
+ <div><div class="lab">Sources</div><div><a href="https://github.com/Solizardking/lean-solana-client" target="_blank" rel="noopener">lean-solana-client on GitHub</a><br><a href="https://x.com/toly/status/2125996862952083828" target="_blank" rel="noopener">toly's thesis</a><br><a href="https://github.com/Solizardking/lean-solana-client/blob/master/demo/server.py" target="_blank" rel="noopener">demo/server.py</a></div></div></footer>
 </div>
 <script>
 const COL={lsc:'var(--lsc)',lscx8:'var(--lscx8)',c:'var(--c)',ccached:'var(--ccached)',openssl:'var(--openssl)',sodium:'var(--sodium)'};
-const HEX={lsc:'#36e2b4',lscx8:'#7cf7d4',c:'#f59e42',ccached:'#ffcf6e',openssl:'#7aa2ff',sodium:'#c084fc'};
-let SID=null, DRIVER=false, META=null, ST={}, RUN={ring:null,crypto:null}, FOCUS={ring:null,crypto:null}, nb=0, lastT=performance.now(), connected=false;
+const HEX={lsc:'#8b5cf6',lscx8:'#b9a2ff',c:'#e0b040',ccached:'#f3d27a',openssl:'#4fd9c8',sodium:'#ee6b8a'};
+const T_LOAD=Date.now();let SID=null, DRIVER=false, META=null, ST={}, RUN={ring:null,crypto:null}, FOCUS={ring:null,crypto:null}, nb=0, lastT=performance.now(), connected=false;
 const $=id=>document.getElementById(id);
 const OV=(s,k)=>s&&s.over&&s.over.includes(k);
 const fq=(s,k)=>s&&s[k]!=null?(OV(s,k)?'≥'+fmt(s[k]):fmt(s[k])):'—';
@@ -140,7 +175,7 @@ function connect(){
   else if(ev.type==='running'){RUN[ev.lane]=ev.id;render()}
   else if(ev.type==='slice_end'){ST[ev.id].spark=ev.spark}
   else if(ev.type==='focus'){FOCUS=ev.focus;render()}};
- setInterval(()=>{const now=performance.now();const r=nb*1000/(now-lastT);nb=0;lastT=now;
+ setInterval(()=>{const now=performance.now();if(META){const up=Math.floor((Date.now()-T_LOAD)/1000);$('navclock').textContent=`viewing ${Math.floor(up/60)}m ${String(up%60).padStart(2,'0')}s · ${META.vcpus} vCPU · ${META.cloud?'shared cloud':'dev VM'}`}const r=nb*1000/(now-lastT);nb=0;lastT=now;
   $('rate').textContent=`${r.toFixed(1)} batches/s streamed`;
   if(connected){$('dot').className='dot'+(r>0?' on':'');$('livetxt').textContent=r>0?'LIVE · binaries running':'idle'}},1000);
 }
@@ -168,12 +203,23 @@ function render(changed){
   sb.push(`<div class="bar ${RUN.ring===id?'run':''} ${FOCUS.ring===id?'pin':''}" data-id="${id}"><div class="lbl">${w.mode} · ${w.label}</div><div class="trk"><div class="fill" style="width:${v?Math.max(1.5,100*Math.log10(1+v)/Math.log10(1+mx)):0}%;background:${HEX[w.impl]}"></div></div><div class="val mono">${v?v.toFixed(1):'—'} <small>ns/msg</small>${ST[id].ok===false?'<span class="badge no">BAD</span>':''}</div></div>`)}
  $('streambars').innerHTML=sb.join('')+'<div class="hint">bar length is log-scaled (futex is ~10× slower than busy-poll). Values are slice averages.</div>';
  $('streambars').querySelectorAll('.bar').forEach(b=>b.onclick=()=>focus(b.dataset.id));
- renderCrypto();
+ renderCrypto(); renderChecks();
 }
+function renderChecks(){if(!META)return;const e=META.elf||{},ids=Object.keys(ST);
+ const rep=ids.filter(i=>ST[i].batches>0);
+ const grp=pre=>{const r=rep.filter(i=>i.startsWith(pre));return r.length?r.every(i=>ST[i].ok):null};
+ const pp=rep.filter(i=>i.startsWith('pingpong')),badN=pp.reduce((a,i)=>a+((ST[i].slice&&ST[i].slice.bad)||0),0);
+ const items=[[`static ELF, no interpreter (${e.live_ring?Math.round(e.live_ring.bytes/1024):'?'} KiB ring)`,e.live_ring&&e.live_ring.static&&e.live_crypto&&e.live_crypto.static],
+  ['no RWX segments',e.live_ring&&!e.live_ring.rwx&&e.live_crypto&&!e.live_crypto.rwx],
+  [`ping-pong replies wrong: ${pp.length?badN:'…'}`,pp.length?badN===0:null],
+  ['stream checksums verified',grp('stream')],
+  ['SHA digests = hashlib',(()=>{const a=grp('sha256'),b=grp('sha512');return a==null&&b==null?null:(a!==false&&b!==false)})()],
+  ['ed25519 sigs = libsodium, verifies valid',(()=>{const a=grp('edsign'),b=grp('edverify');return a==null&&b==null?null:(a!==false&&b!==false)})()]];
+ $('checks').innerHTML=items.map(([t,ok])=>`<span class="ck ${ok?'':'no'}"><i style="${ok===false?'background:var(--bad)':''}"></i>${t}</span>`).join('')+`<span class="tot">${rep.length}/${ids.length} workloads reported live</span>`}
 let lastPP=null, histMode='busy';
 const CR=[['sha256','SHA-256','MB/s','single-stream 1 MiB messages; AVX2 = 8 lanes × 256 KiB'],['sha512','SHA-512','MB/s','1 MiB messages'],
  ['edverify','ed25519 verify','verifies/s','128-byte message, same key/signature every op'],['edsign','ed25519 sign','signs/s','RFC 8032 deterministic; signature compared to libsodium']];
-function buildCrypto(){$('crypto').innerHTML=CR.map(([t,n,u,d])=>`<div class="card"><h2>${n}</h2><h3>${u} · ${d}</h3><div class="bars" id="cb_${t}"></div><div class="ratio" id="cr_${t}"></div></div>`).join('')}
+function buildCrypto(){$('cryptogrid').innerHTML=CR.map(([t,n,u,d])=>`<div class="card"><h2>${n}</h2><h3>${u} · ${d}</h3><div class="bars" id="cb_${t}"></div><div class="ratio" id="cr_${t}"></div></div>`).join('')}
 function renderCrypto(){for(const [t,n,u] of CR){const ws=META.workloads.filter(w=>w.test===t);let mx=0;for(const w of ws){const s=ST[w.id].slice;if(s)mx=Math.max(mx,s.rate)}
  $('cb_'+t).innerHTML=ws.map(w=>{const st=ST[w.id],s=st.slice,v=s&&s.rate;return `<div class="bar ${RUN.crypto===w.id?'run':''} ${FOCUS.crypto===w.id?'pin':''}" data-id="${w.id}" style="grid-template-columns:118px 1fr 104px"><div class="lbl">${w.label}${st.ok==null?'':st.ok?'<span class="badge ok">✓</span>':'<span class="badge no">✗</span>'}</div><div class="trk"><div class="fill" style="width:${v?Math.max(1.5,100*v/mx):0}%;background:${HEX[w.impl]}"></div></div><div class="val mono">${v?fmt(v,1):'—'}</div></div>`}).join('');
  $('cb_'+t).querySelectorAll('.bar').forEach(b=>b.onclick=()=>focus(b.dataset.id));
@@ -187,7 +233,7 @@ function drawHist(){const cv=$('hist');if(!cv||!META)return;const dpr=devicePixe
  const g=cv.getContext('2d');g.setTransform(dpr,0,0,dpr,0,0);g.clearRect(0,0,W_,H_);
  const E=META.bins,nb_=E.length-1,pl=40,pr=10,pt=10,pb=26,w=W_-pl-pr,h=H_-pt-pb;
  const lx=v=>pl+w*Math.log(v/E[0])/Math.log(E[nb_]/E[0]);
- g.strokeStyle='#1d2633';g.fillStyle='#5b6676';g.font='11px ui-monospace,monospace';g.textAlign='center';
+ g.strokeStyle='#221d2e';g.fillStyle='#6f6a80';g.font='10.5px "JetBrains Mono",ui-monospace,monospace';g.textAlign='center';
  for(const v of [100,200,500,1e3,2e3,5e3,1e4,2e4,5e4,1e5,2e5]){const x=lx(v);g.beginPath();g.moveTo(x,pt);g.lineTo(x,pt+h);g.stroke();g.fillText(v>=1e3?(v/1e3)+'µs':v+'ns',x,H_-8)}
  const series=IMPLS_RING.map(i=>`pingpong-${histMode}-${i}`).filter(id=>ST[id]&&ST[id].hist);
  const leg=[];
@@ -199,7 +245,7 @@ function drawHist(){const cv=$('hist');if(!cv||!META)return;const dpr=devicePixe
   g.lineTo(lx(E[nb_]),pt+h);g.closePath();g.fillStyle=col+'33';g.fill();g.strokeStyle=col;g.lineWidth=1.5;g.stroke();
   const s=ST[id].slice;if(s){for(const [q,dash] of [[s.p50,[]],[s.p99,[4,3]]]){if(q<E[0]||q>E[nb_])continue;g.setLineDash(dash);g.beginPath();g.moveTo(lx(q),pt);g.lineTo(lx(q),pt+h);g.strokeStyle=col;g.stroke();g.setLineDash([])}}
   leg.push(`<span><i style="background:${col}"></i>${wk.label}${RUN.ring===id?' ● live':''}</span>`)}
- g.textAlign='left';g.fillStyle='#8b98a9';g.fillText('share of round trips',pl+4,pt+12);
+ g.textAlign='left';g.fillStyle='#9d98ad';g.fillText('share of round trips',pl+4,pt+12);
  const L=$('histlegend');const lh=leg.join('')+'<span>solid = p50, dashed = p99 · log x-axis</span>';if(L._h!==lh){L.innerHTML=lh;L._h=lh}
  $('histtitle').textContent=`RTT histogram · ${histMode} mode · latest slice per implementation`;}
 const hsmooth={};
