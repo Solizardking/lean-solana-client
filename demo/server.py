@@ -56,7 +56,7 @@ HAVE_NACL, HAVE_CRYPTO = have("nacl"), have("cryptography")
 # ── workloads ─────────────────────────────────────────────────────────────────
 # ring: kind 0 pingpong / 1 stream; (spin, fx): busy (0,0) futex (0,1) hybrid (4096,1)
 MODES = {"busy": (0, 0), "futex": (0, 1), "hybrid": (4096, 1)}
-PP_N = {"busy": 150000, "futex": 12000, "hybrid": 150000}      # ≈100 ms batches
+PP_N = {"busy": 150000, "futex": 3000, "hybrid": 150000}       # ≈20-100 ms batches (futex small: slow on shared vCPUs)
 ST_N = {"busy": 4000000, "futex": 300000, "hybrid": 700000}
 BIG = 1 << 40
 W = []
