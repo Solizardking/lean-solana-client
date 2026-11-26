@@ -1,0 +1,14 @@
+pingpong busy-poll         rtt_p50_ns=680.8 p99_ns=823.3 p99.9_ns=5401.6 max_ns=257022.2 roundtrips_per_s=1380987 total_ms=724 bad=0
+pingpong futex (spin=0)    rtt_p50_ns=7442.4 p99_ns=10154.9 p99.9_ns=29836.4 max_ns=436903.6 roundtrips_per_s=125647 total_ms=7958 bad=0
+pingpong hybrid (spin=4k)  rtt_p50_ns=643.3 p99_ns=750.8 p99.9_ns=1413.3 max_ns=436904.5 roundtrips_per_s=1468777 total_ms=680 bad=0
+stream 10M busy-poll        msgs_per_s=11923202 ns_per_msg=83.8 checksum=ok
+stream 10M futex (spin=0)   msgs_per_s=1801146 ns_per_msg=555.2 checksum=ok
+stream 10M hybrid (spin=4k) msgs_per_s=5631740 ns_per_msg=177.5 checksum=ok
+---
+pingpong busy-poll         rtt_p50_ns=679.1 p99_ns=801.6 p99.9_ns=1307.4 max_ns=436904.2 roundtrips_per_s=1406299 total_ms=711 bad=0
+pingpong futex (spin=0)    rtt_p50_ns=7749.1 p99_ns=12162.4 p99.9_ns=31413.1 max_ns=436903.6 roundtrips_per_s=117850 total_ms=8485 bad=0
+pingpong hybrid (spin=4k)  rtt_p50_ns=714.9 p99_ns=834.1 p99.9_ns=1278.3 max_ns=33623.9 roundtrips_per_s=1336253 total_ms=748 bad=0
+stream 10M busy-poll        msgs_per_s=10626384 ns_per_msg=94.1 checksum=ok
+stream 10M futex (spin=0)   msgs_per_s=1728150 ns_per_msg=578.6 checksum=ok
+stream 10M hybrid (spin=4k) msgs_per_s=5274643 ns_per_msg=189.5 checksum=ok
+---

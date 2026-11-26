@@ -1,0 +1,4 @@
+C -O2 pingpong busy rtt_p50_ns=500.8 p99_ns=743.3 roundtrips_per_s=1888693
+C -O2 stream 10M busy msgs_per_s=136620068 ns_per_msg=7.3 checksum=ok
+C -O2 pingpong busy rtt_p50_ns=500.0 p99_ns=662.5 roundtrips_per_s=1842280
+C -O2 stream 10M busy msgs_per_s=91764681 ns_per_msg=10.9 checksum=ok

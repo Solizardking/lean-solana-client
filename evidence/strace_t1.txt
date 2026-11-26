@@ -1,0 +1,5 @@
+execve("./out/t1", ["./out/t1"], 0x7ffdd981a8a0 /* 84 vars */) = 0
+mmap(NULL, 17179869184, PROT_READ|PROT_WRITE, MAP_PRIVATE|MAP_ANONYMOUS|MAP_NORESERVE, -1, 0) = 0x7f0c02000000
+write(1, "hello from Lean IR -> x86-64, no"..., 38) = 38
+exit_group(42)                          = ?
++++ exited with 42 +++

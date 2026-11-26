@@ -1,0 +1,148 @@
+/-
+  Minimal x86-64 assembler, written in Lean.
+  One flat byte buffer; labels are Nat ids resolved by rel32 fixups at the end.
+-/
+import Std.Data.HashMap
+namespace Lsc.X64
+
+abbrev Reg := Nat
+def rax : Reg := 0
+def rcx : Reg := 1
+def rdx : Reg := 2
+def rbx : Reg := 3
+def rsp : Reg := 4
+def rbp : Reg := 5
+def rsi : Reg := 6
+def rdi : Reg := 7
+def r8  : Reg := 8
+def r9  : Reg := 9
+def r10 : Reg := 10
+def r11 : Reg := 11
+
+structure AsmState where
+  code   : ByteArray := ByteArray.empty
+  nextLabel : Nat := 0
+  labels : Std.HashMap Nat Nat := {}
+  /-- (position of rel32 field, target label) ; rel computed from end of field -/
+  fixups : Array (Nat × Nat) := #[]
+
+abbrev AsmM := StateT AsmState (Except String)
+
+def byte (b : Nat) : AsmM Unit := modify fun s => { s with code := s.code.push b.toUInt8 }
+def bytes (bs : List Nat) : AsmM Unit := bs.forM byte
+def le32 (v : Int) : AsmM Unit := do
+  let u : Nat := (if v < 0 then v + 4294967296 else v).toNat
+  for i in [0:4] do byte ((u >>> (8*i)) % 256)
+def le64 (u : Nat) : AsmM Unit := do
+  for i in [0:8] do byte ((u >>> (8*i)) % 256)
+def pos : AsmM Nat := return (← get).code.size
+
+def newLabel : AsmM Nat := modifyGet fun s => (s.nextLabel, { s with nextLabel := s.nextLabel + 1 })
+def bind (l : Nat) : AsmM Unit := do
+  let p ← pos
+  modify fun s => { s with labels := s.labels.insert l p }
+def rel32To (l : Nat) : AsmM Unit := do
+  let p ← pos
+  modify fun s => { s with fixups := s.fixups.push (p, l) }
+  le32 0
+
+def rex (w : Bool) (r x b : Nat) : Nat :=
+  0x40 ||| (if w then 8 else 0) ||| ((r >>> 3) <<< 2) ||| ((x >>> 3) <<< 1) ||| (b >>> 3)
+def modrm (md reg rm : Nat) : Nat := (md <<< 6) ||| ((reg % 8) <<< 3) ||| (rm % 8)
+
+/-- [base + disp32] memory operand with `reg` field. -/
+def memOp (reg base : Nat) (disp : Int) : AsmM Unit := do
+  byte (modrm 2 reg base)
+  if base % 8 == 4 then byte 0x24
+  le32 disp
+
+-- 64-bit moves
+def movRR (dst src : Reg) : AsmM Unit := bytes [rex true src 0 dst, 0x89, modrm 3 src dst]
+def movRI (dst : Reg) (imm : Nat) : AsmM Unit := do
+  bytes [rex true 0 0 dst, 0xB8 + dst % 8]; le64 (imm % 2^64)
+def loadQ (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, 0x8B]; memOp dst base d
+def storeQ (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [rex true src 0 base, 0x89]; memOp src base d
+def load32 (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex false dst 0 base, 0x8B]; memOp dst base d
+def load16 (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, 0x0F, 0xB7]; memOp dst base d
+def load8  (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, 0x0F, 0xB6]; memOp dst base d
+def store32 (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [rex false src 0 base, 0x89]; memOp src base d
+def store16 (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [0x66, rex false src 0 base, 0x89]; memOp src base d
+def store8  (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [rex false src 0 base, 0x88]; memOp src base d
+
+-- ALU reg,reg (dst := dst op src)
+def alu (opc : Nat) (dst src : Reg) : AsmM Unit := bytes [rex true src 0 dst, opc, modrm 3 src dst]
+def addRR := alu 0x01
+def orRR  := alu 0x09
+def andRR := alu 0x21
+def subRR := alu 0x29
+def xorRR := alu 0x31
+def cmpRR := alu 0x39
+def testRR := alu 0x85
+def imulRR (dst src : Reg) : AsmM Unit := bytes [rex true dst 0 src, 0x0F, 0xAF, modrm 3 dst src]
+def shiftCl (ext : Nat) (dst : Reg) : AsmM Unit := bytes [rex true 0 0 dst, 0xD3, modrm 3 ext dst]
+def shlCl := shiftCl 4
+def shrCl := shiftCl 5
+def unary (ext : Nat) (dst : Reg) : AsmM Unit := bytes [rex true 0 0 dst, 0xF7, modrm 3 ext dst]
+def notR := unary 2
+def negR := unary 3
+def divR := unary 6   -- unsigned rdx:rax / r
+def shlI (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex true 0 0 dst, 0xC1, modrm 3 4 dst, n]
+def shrI (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex true 0 0 dst, 0xC1, modrm 3 5 dst, n]
+def addRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 0 dst]; le32 imm
+def subRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 5 dst]; le32 imm
+def andRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 4 dst]; le32 imm
+def orRI  (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 1 dst]; le32 imm
+/-- zero-extend low `w` bits of rax in place -/
+def truncRax (w : Nat) : AsmM Unit :=
+  match w with
+  | 8  => bytes [0x48, 0x0F, 0xB6, 0xC0]
+  | 16 => bytes [0x48, 0x0F, 0xB7, 0xC0]
+  | 32 => bytes [0x89, 0xC0]
+  | _  => pure ()
+
+-- condition codes
+def ccE := 4
+def ccNE := 5
+def ccB := 2
+def ccBE := 6
+/-- rax := (flags cc) ? 1 : 0 -/
+def setccRax (cc : Nat) : AsmM Unit := bytes [0x0F, 0x90 + cc, 0xC0, 0x48, 0x0F, 0xB6, 0xC0]
+def jcc (cc : Nat) (l : Nat) : AsmM Unit := do bytes [0x0F, 0x80 + cc]; rel32To l
+def jmp (l : Nat) : AsmM Unit := do byte 0xE9; rel32To l
+def call (l : Nat) : AsmM Unit := do byte 0xE8; rel32To l
+def ret : AsmM Unit := byte 0xC3
+def push (r : Reg) : AsmM Unit := do
+  if r ≥ 8 then byte 0x41
+  byte (0x50 + r % 8)
+def pop (r : Reg) : AsmM Unit := do
+  if r ≥ 8 then byte 0x41
+  byte (0x58 + r % 8)
+/-- lea r, [rip + label] -/
+def leaRip (r : Reg) (l : Nat) : AsmM Unit := do bytes [rex true r 0 0, 0x8D, modrm 0 r 5]; rel32To l
+
+-- intrinsics
+def syscall : AsmM Unit := bytes [0x0F, 0x05]
+def mfence : AsmM Unit := bytes [0x0F, 0xAE, 0xF0]
+def lfence : AsmM Unit := bytes [0x0F, 0xAE, 0xE8]
+def pause : AsmM Unit := bytes [0xF3, 0x90]
+def rdtsc : AsmM Unit := bytes [0x0F, 0x31]
+def ud2 : AsmM Unit := bytes [0x0F, 0x0B]
+/-- lock xadd [base], src -/
+def lockXadd (base src : Reg) : AsmM Unit := do bytes [0xF0, rex true src 0 base, 0x0F, 0xC1]; memOp src base 0
+/-- lock cmpxchg [base], src  (rax = expected) -/
+def lockCmpxchg (base src : Reg) : AsmM Unit := do bytes [0xF0, rex true src 0 base, 0x0F, 0xB1]; memOp src base 0
+/-- xchg [base], src (implicitly locked) -/
+def xchgM (base src : Reg) : AsmM Unit := do bytes [rex true src 0 base, 0x87]; memOp src base 0
+
+/-- Patch all rel32 fixups. -/
+def resolve (s : AsmState) : Except String ByteArray := do
+  let mut c := s.code
+  for (p, l) in s.fixups do
+    let some t := s.labels.get? l | throw s!"unbound label {l}"
+    let rel : Int := (t : Int) - ((p + 4 : Nat) : Int)
+    let u : Nat := (if rel < 0 then rel + 4294967296 else rel).toNat
+    for i in [0:4] do
+      c := c.set! (p+i) ((u >>> (8*i)) % 256).toUInt8
+  return c
+
+end Lsc.X64
