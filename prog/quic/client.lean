@@ -62,6 +62,11 @@ def F_SPTP_UNI : UInt64 := 496   -- peer transport param initial_max_streams_uni
 def F_DEADLINE : UInt64 := 504
 def F_ACKED_BYTES : UInt64 := 3512
 def F_RETX : UInt64 := 3520
+def F_DBG : UInt64 := 3528
+def F_KPHASE : UInt64 := 3536
+def F_KU : UInt64 := 3544      -- key updates performed
+def KNEXT : UInt64 := 0x3200
+def A_HDRSAVE : UInt64 := 0x3700
 -- ── byte areas ───────────────────────────────────────────────────────────
 def A_SA : UInt64 := 512
 def A_PFD : UInt64 := 544
@@ -208,7 +213,8 @@ def sendPkt (c s f flen w : UInt64) : UInt64 :=
   let plen0 := if flen < 4 then 4 else flen
   let plen := if s == 0 && hl + plen0 + 16 < 1200 then 1200 - hl - 16 else plen0
   let p := if s == 2 then
-      let p := w8 (after scl t) 0x43
+      let kp := ld c F_KPHASE scl
+      let p := w8 (after kp t) ((0x43 : UInt64) ||| (kp <<< 2))
       wcp p (c + A_DCID) dcl
     else
       let p := w8 (after scl t) (if s == 0 then 0xc3 else 0xe3)
@@ -639,6 +645,31 @@ def onAck (c s p typ w : UInt64) : UInt64 :=
   let fr := getVar p p
   let p := p + vlen p fr
   let lo := largest - fr
+  let dbg := ld c F_DBG p
+  let w := if dbg != 0 && s == 2 then
+      let w := writeStr 1 "ack largest=" dbg
+      let w := PP.printU64 largest w
+      let w := writeStr 1 " first=" w
+      let w := PP.printU64 fr w
+      let w := writeStr 1 " cnt=" w
+      let w := PP.printU64 cnt w
+      let w := writeStr 1 " typ=" w
+      let w := PP.printU64 typ w
+      let la := ld c F_LACKED w
+      let w := writeStr 1 " lacked=" la
+      let w := PP.printU64 la w
+      let fl := ld c F_FLOOR w
+      let w := writeStr 1 " floor=" fl
+      let w := PP.printU64 fl w
+      let inf := ld c F_INFLIGHT w
+      let w := writeStr 1 " inflight=" inf
+      let w := PP.printU64 inf w
+      let cw := ld c F_CWND w
+      let w := writeStr 1 " cwnd=" cw
+      let w := PP.printU64 cw w
+      writeStr 1 "\n" w
+    else after dbg p
+  let p := after w p
   let w := if s == 2 then
       let la := ld c F_LACKED p
       let w := if largest + 1 > la then
@@ -649,6 +680,7 @@ def onAck (c s p typ w : UInt64) : UInt64 :=
           let sample := tn - tsent
           let ns := if srtt == 0 then sample else (7 * srtt + sample) / 8
           let w := st c F_SRTT ns srtt
+          let w := st c F_PTO (tn + 2 * ns + 20000000) w
           st c F_LACKED (largest + 1) w
         else after la p
       let fl := ld c F_FLOOR w
@@ -756,6 +788,38 @@ partial def frames (c s p endp ae w : UInt64) : UInt64 :=
     frames c s (q + vlen q n + n) endp 1 n
   else after t 3     -- unknown frame type: stop parsing this packet
 
+/-- RFC 9001 §6: next-generation AEAD key/iv from secret' = Expand-Label(secret, "quic ku");
+    the header-protection key is unchanged -/
+def kuKeys (ks sc w : UInt64) : UInt64 :=
+  let t := sc + 15000
+  let w := Hk.expandLabel (ks + 1040) "quic ku" 0 0 t 32 sc w
+  let w := CU.copy (ks + 1040) t 32 w
+  let s := ks + 1040
+  let w := Hk.expandLabel s "quic key" 0 0 (ks + 1072) 16 sc w
+  let w := Hk.expandLabel s "quic iv" 0 0 (ks + 1024) 12 sc w
+  Aes.gcmInit ks (ks + 1072) w
+
+/-- 1-RTT unprotect with key-update detection -/
+def unprotect1 (c p endp ex w : UInt64) : UInt64 :=
+  let scl := ld c F_SCL w
+  let w := CU.copy (c + A_HDRSAVE) p (1 + scl + 4) scl
+  let r := unprotect (c + KS 2 + 0x500) p (1 + scl) endp ex w
+  if r != 0 then after r r else
+    let b := load8 p r
+    let ph := ld c F_KPHASE b
+    if (b >>> 2) &&& 1 == ph then after ph 0 else
+      let w := CU.copy p (c + A_HDRSAVE) (1 + scl + 4) ph
+      let w := CU.copy (c + KNEXT) (c + KS 2 + 0x500) 1152 w
+      let w := kuKeys (c + KNEXT) (c + SC) w
+      let r2 := unprotect (c + KNEXT) p (1 + scl) endp ex w
+      if r2 == 0 then after r2 0 else
+        let w := CU.copy (c + KS 2 + 0x500) (c + KNEXT) 1152 r2
+        let w := kuKeys (c + KS 2) (c + SC) w
+        let w := st c F_KPHASE (ph ^^^ 1) w
+        let k := ld c F_KU w
+        let w := st c F_KU (k + 1) k
+        after w r2
+
 /-- process one datagram [p, endp) of possibly coalesced packets -/
 partial def datagram (c p endp w : UInt64) : UInt64 :=
   if p + 20 > endp then w else
@@ -800,7 +864,16 @@ partial def datagram (c p endp w : UInt64) : UInt64 :=
     if stt != 2 then after stt w else
     let scl := ld c F_SCL stt
     let ex := ld c (F_RX + 16) scl
-    let r := unprotect (c + KS 2 + 0x500) p (1 + scl) endp ex ex
+    let r := unprotect1 c p endp ex ex
+    let dbg := ld c F_DBG r
+    let r := if r == 0 && dbg != 0 then
+        let b := load8 p dbg
+        let w := writeStr 1 "drop short b0=" b
+        let w := PP.printU64 b w
+        let w := writeStr 1 " len=" w
+        let w := PP.printU64 (endp - p) w
+        after (writeStr 1 "\n" w) r
+      else after dbg r
     if r == 0 then after r w else
       let pn := r &&& 0x1fffffffffffffff
       let pl := (r >>> 62) + 1
@@ -1005,8 +1078,9 @@ def run (ip port alpn seed mode src n w : UInt64) : UInt64 :=
   let w := Sys.getrandom (c + A_RANDOM) 32 w
   let w := st c F_DCL 8 w
   let w := st c F_SCL 8 w
-  let w := st c F_MODE mode w
-  let w := st c F_SID (if mode == 1 then 2 else 0) w
+  let w := st c F_MODE (mode &&& 0xff) w
+  let w := st c F_DBG (mode >>> 8) w
+  let w := st c F_SID (if (mode &&& 0xff) == 1 then 2 else 0) w
   let w := st c F_TXSRC src w
   let w := st c F_TXEND n w
   let w := st c F_CWND 12000 w
@@ -1022,4 +1096,8 @@ def run (ip port alpn seed mode src n w : UInt64) : UInt64 :=
   let r := loop c w
   let w := st c F_ERR (ld c F_ERR r ||| (r <<< 32)) r
   after w c
+def pr (k : String) (v w : UInt64) : UInt64 :=
+  let w := writeStr 1 k w
+  let w := PP.printU64 v w
+  writeStr 1 "\n" w
 end QC

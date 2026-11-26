@@ -1,12 +1,6 @@
 /-! `lsc-quic`: QUIC client driver. stdin: [ip 4 B, network order][port u16 LE][pad 2]
     [mode u64][n u64][identity seed 32][alpn: len u8 + bytes, 256 B][n data bytes]. -/
 open LSC PP QC in
-def pr (k : String) (v w : UInt64) : UInt64 :=
-  let w := writeStr 1 k w
-  let w := printU64 v w
-  writeStr 1 "\n" w
-
-open LSC PP QC in
 def lsc_main (w : UInt64) : UInt64 :=
   let inp := CU.mmap 67108864 w
   let n := CU.readAll inp 0 inp
@@ -31,6 +25,7 @@ def lsc_main (w : UInt64) : UInt64 :=
   let w := pr "retransmits=" (ld c F_RETX w) w
   let w := pr "srtt_us=" ((ld c F_SRTT w) / 1000) w
   let w := pr "cwnd=" (ld c F_CWND w) w
+  let w := pr "key_updates=" (ld c F_KU w) w
   let w := pr "acked_bytes=" (ld c F_ACKED_BYTES w) w
   let w := pr "stream_rx_bytes=" (ld c F_SRXCONTIG w) w
   let w := pr "client_cert_sent=" (ld c F_CERTREQ w) w
