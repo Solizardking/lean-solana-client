@@ -1,0 +1,30 @@
+# build/compile timing + sizes, 2026-11-26 14:21:41 EST
+50153 bench/mtd/bench_ed
+21528 bench/mtd/bench_ipc
+25182 bench/mtd/bench_sha
+106496 bench/ours/bench_ed
+86016 bench/ours/bench_sha
+106496 bench/ours/bench_x8
+239264264 bench/ours/lsc.snapshot
+28672 bench/ours/pingpong
+142728 midtermdev-lean-solana-client/bootstrap/leanc
+142640 midtermdev-lean-solana-client/build/leanc-c
+182297 midtermdev-lean-solana-client/build/leansol
+midtermdev-lean-solana-client/build/leanc-c: ELF 64-bit LSB executable, x86-64, version 1 (SYSV), statically linked, BuildID[sha1]=9911
+bench/ours/lsc.snapshot: ELF 64-bit LSB pie executable, x86-64, version 1 (SYSV), dynamically linked, interpreter /
+	linux-vdso.so.1 (0x00007fd50fcc5000)
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007fd50580c000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007fd50fcc7000)
+	libpthread.so.0 => /lib/x86_64-linux-gnu/libpthread.so.0 (0x00007fd50fcae000)
+	libdl.so.2 => /lib/x86_64-linux-gnu/libdl.so.2 (0x00007fd50fca9000)
+	librt.so.1 => /lib/x86_64-linux-gnu/librt.so.1 (0x00007fd50fca4000)
+0
+mtd leanc whole client Main.lean: 27 ms
+mtd leanc whole client Main.lean: 20 ms
+mtd leanc whole client Main.lean: 22 ms
+ours lsc bench_ed: 3879 ms
+ours lsc pingpong: 524 ms
+ours lsc bench_ed: 3123 ms
+ours lsc pingpong: 521 ms
+mtd leanc-c undefined symbols: 0 (nm -u)
+ours lsc: dynamic, links libc/libpthread/libdl/librt (built by lake via Lean's C backend); its OUTPUT binaries are static, no libc

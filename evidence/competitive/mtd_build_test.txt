@@ -1,0 +1,39 @@
+# MidTermDev/lean-Solana-client @ 3fb507c636c1fe2e51c5d857545971cc4d78c212 — run on box 2026-11-26 14:22:55 EST
+## gcc -ffreestanding -nostdlib -static build of leanc from C; seed vs source: identical client bytes
+142728 bootstrap/leanc
+142640 build/leanc-c
+182297 build/leansol
+1ab99cc6c5815798de71c34e8f14046e1d3f61ba372c698e91c6624736075b2b  build/leansol
+## tests/run.sh (leanc)
+ok    basics
+ok    ed25519
+ok    fuzz_wire
+ok    inplace
+ok    ipc
+ok    panic (aborted with a bounds panic, as it must)
+ok    semantics
+ok    sha
+ok    sha_lengths
+ok    tables
+ok    text
+11 passed, 0 failed
+## lake build && tests/run.sh --oracle (official Lean 4.36.0)
+ok    fuzz_wire (official Lean agrees)
+ok    inplace (native only)
+ok    ipc (native only)
+ok    panic (aborted with a bounds panic, as it must)
+ok    semantics (official Lean agrees)
+ok    sha (official Lean agrees)
+ok    sha_lengths (official Lean agrees)
+ok    tables (official Lean agrees)
+ok    text (official Lean agrees)
+11 passed, 0 failed
+
+real	0m16.881s
+user	0m19.975s
+sys	0m4.446s
+## readelf -l build/leansol
+  LOAD           0x000000 0x0000000000400000 0x0000000000400000 0x028b47 0x028b47 R E 0x1000
+  LOAD           0x029000 0x0000000010000000 0x0000000010000000 0x003819 0x003819 RW  0x1000
+  LOAD           0x000000 0x0000000020000000 0x0000000020000000 0x000000 0x0021b0 RW  0x1000
+  GNU_STACK      0x000000 0x0000000000000000 0x0000000000000000 0x000000 0x000000 RW  0x10

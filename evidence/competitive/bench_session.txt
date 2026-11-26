@@ -1,0 +1,141 @@
+# session 2026-11-26 14:18:48 EST nproc=8 load=16.11 16.45 21.74
+model name	: Intel(R) Xeon(R) Processor
+## round 1 load=16.11 16.45 21.74
+-- ours sha
+sha256 64MiB MB/s=136.6
+sha512 64MiB MB/s=165.0
+-- ours sha x8
+sha256 scalar 8x4MiB MB/s=134.3 | sha256 AVX2 8-way MB/s=344.6
+scalar lane0 4656153f1921ea9f09001428d189084d3db94509dd71990a8a971cfa02998087
+avx2   lane0 4656153f1921ea9f09001428d189084d3db94509dd71990a8a971cfa02998087
+-- mtd sha
+sha256 64MiB MB/s=89 sha512 64MiB MB/s=144 acc=1008
+-- ours ed
+ed25519 verify/s=3172 sign/s=2687 verified_ok=2000 arena_bytes_per_verify=393680 per_sign=505568
+-- mtd ed
+ed25519 verify/s=3387 sign/s=4594 verified_ok=2000
+-- ours ipc
+lsc phase0 futex-ring spike (pure Lean, own backend, no libc)
+pingpong busy-poll         rtt_p50_ns=516.6 p99_ns=624.1 p99.9_ns=905.8 max_ns=387796.8 roundtrips_per_s=1816068 total_ms=550 bad=0
+pingpong futex (spin=0)    rtt_p50_ns=7148.2 p99_ns=9359.9 p99.9_ns=17754.0 max_ns=436903.6 roundtrips_per_s=133774 total_ms=7475 bad=0
+pingpong hybrid (spin=4k)  rtt_p50_ns=503.3 p99_ns=631.6 p99.9_ns=749.9 max_ns=51941.4 roundtrips_per_s=1883722 total_ms=530 bad=0
+stream 10M busy-poll        msgs_per_s=47936352 ns_per_msg=20.8 checksum=ok
+stream 10M futex (spin=0)   msgs_per_s=2501959 ns_per_msg=399.6 checksum=ok
+stream 10M hybrid (spin=4k) msgs_per_s=6395499 ns_per_msg=156.3 checksum=ok
+-- mtd ipc
+mtd pingpong busy-poll  rtt_mean_ns=771 roundtrips_per_s=1296788 bad=0
+mtd pingpong futex      rtt_mean_ns=7942 roundtrips_per_s=125910 bad=0
+mtd stream busy-poll    msgs_per_s=5484166 ns_per_msg_x10=1823 checksum=ok
+mtd stream futex        msgs_per_s=4613175 ns_per_msg_x10=2167 checksum=ok
+## round 2 load=10.57 15.07 21.11
+-- ours sha
+sha256 64MiB MB/s=136.1
+sha512 64MiB MB/s=164.5
+-- ours sha x8
+sha256 scalar 8x4MiB MB/s=133.4 | sha256 AVX2 8-way MB/s=334.9
+scalar lane0 4656153f1921ea9f09001428d189084d3db94509dd71990a8a971cfa02998087
+avx2   lane0 4656153f1921ea9f09001428d189084d3db94509dd71990a8a971cfa02998087
+-- mtd sha
+sha256 64MiB MB/s=88 sha512 64MiB MB/s=143 acc=1008
+-- ours ed
+ed25519 verify/s=3121 sign/s=2679 verified_ok=2000 arena_bytes_per_verify=393680 per_sign=505568
+-- mtd ed
+ed25519 verify/s=3482 sign/s=4658 verified_ok=2000
+-- ours ipc
+lsc phase0 futex-ring spike (pure Lean, own backend, no libc)
+pingpong busy-poll         rtt_p50_ns=1474.1 p99_ns=1899.9 p99.9_ns=6987.4 max_ns=436904.2 roundtrips_per_s=652111 total_ms=1533 bad=0
+pingpong futex (spin=0)    rtt_p50_ns=12367.4 p99_ns=21014.0 p99.9_ns=145482.4 max_ns=436903.6 roundtrips_per_s=81741 total_ms=12233 bad=0
+pingpong hybrid (spin=4k)  rtt_p50_ns=496.6 p99_ns=597.4 p99.9_ns=644.1 max_ns=436904.4 roundtrips_per_s=1886189 total_ms=530 bad=0
+stream 10M busy-poll        msgs_per_s=46172355 ns_per_msg=21.6 checksum=ok
+stream 10M futex (spin=0)   msgs_per_s=3330506 ns_per_msg=300.2 checksum=ok
+stream 10M hybrid (spin=4k) msgs_per_s=6349597 ns_per_msg=157.4 checksum=ok
+-- mtd ipc
+mtd pingpong busy-poll  rtt_mean_ns=755 roundtrips_per_s=1323282 bad=0
+mtd pingpong futex      rtt_mean_ns=8334 roundtrips_per_s=119989 bad=0
+mtd stream busy-poll    msgs_per_s=5618571 ns_per_msg_x10=1779 checksum=ok
+mtd stream futex        msgs_per_s=3428187 ns_per_msg_x10=2916 checksum=ok
+## round 3 load=8.25 14.06 20.58
+-- ours sha
+sha256 64MiB MB/s=135.6
+sha512 64MiB MB/s=163.4
+-- ours sha x8
+sha256 scalar 8x4MiB MB/s=132.2 | sha256 AVX2 8-way MB/s=348.9
+scalar lane0 4656153f1921ea9f09001428d189084d3db94509dd71990a8a971cfa02998087
+avx2   lane0 4656153f1921ea9f09001428d189084d3db94509dd71990a8a971cfa02998087
+-- mtd sha
+sha256 64MiB MB/s=88 sha512 64MiB MB/s=142 acc=1008
+-- ours ed
+ed25519 verify/s=3142 sign/s=2632 verified_ok=2000 arena_bytes_per_verify=393680 per_sign=505568
+-- mtd ed
+ed25519 verify/s=3410 sign/s=4642 verified_ok=2000
+-- ours ipc
+lsc phase0 futex-ring spike (pure Lean, own backend, no libc)
+pingpong busy-poll         rtt_p50_ns=503.3 p99_ns=599.1 p99.9_ns=707.4 max_ns=436904.1 roundtrips_per_s=1844253 total_ms=542 bad=0
+pingpong futex (spin=0)    rtt_p50_ns=6921.6 p99_ns=9588.2 p99.9_ns=38988.0 max_ns=436903.6 roundtrips_per_s=133196 total_ms=7507 bad=0
+pingpong hybrid (spin=4k)  rtt_p50_ns=512.4 p99_ns=623.3 p99.9_ns=788.3 max_ns=26934.0 roundtrips_per_s=1903848 total_ms=525 bad=0
+stream 10M busy-poll        msgs_per_s=32641375 ns_per_msg=30.6 checksum=ok
+stream 10M futex (spin=0)   msgs_per_s=3016769 ns_per_msg=331.4 checksum=ok
+stream 10M hybrid (spin=4k) msgs_per_s=6602031 ns_per_msg=151.4 checksum=ok
+-- mtd ipc
+mtd pingpong busy-poll  rtt_mean_ns=735 roundtrips_per_s=1360143 bad=0
+mtd pingpong futex      rtt_mean_ns=7677 roundtrips_per_s=130257 bad=0
+mtd stream busy-poll    msgs_per_s=5546231 ns_per_msg_x10=1803 checksum=ok
+mtd stream futex        msgs_per_s=4085906 ns_per_msg_x10=2447 checksum=ok
+## round 4 load=6.52 13.19 20.11
+-- ours sha
+sha256 64MiB MB/s=134.4
+sha512 64MiB MB/s=161.9
+-- ours sha x8
+sha256 scalar 8x4MiB MB/s=133.2 | sha256 AVX2 8-way MB/s=342.6
+scalar lane0 4656153f1921ea9f09001428d189084d3db94509dd71990a8a971cfa02998087
+avx2   lane0 4656153f1921ea9f09001428d189084d3db94509dd71990a8a971cfa02998087
+-- mtd sha
+sha256 64MiB MB/s=88 sha512 64MiB MB/s=142 acc=1008
+-- ours ed
+ed25519 verify/s=3144 sign/s=2677 verified_ok=2000 arena_bytes_per_verify=393680 per_sign=505568
+-- mtd ed
+ed25519 verify/s=3420 sign/s=4572 verified_ok=2000
+-- ours ipc
+lsc phase0 futex-ring spike (pure Lean, own backend, no libc)
+pingpong busy-poll         rtt_p50_ns=511.6 p99_ns=619.1 p99.9_ns=774.1 max_ns=68385.5 roundtrips_per_s=1836933 total_ms=544 bad=0
+pingpong futex (spin=0)    rtt_p50_ns=6794.9 p99_ns=9174.1 p99.9_ns=26222.3 max_ns=436903.6 roundtrips_per_s=138183 total_ms=7236 bad=0
+pingpong hybrid (spin=4k)  rtt_p50_ns=503.3 p99_ns=619.9 p99.9_ns=734.9 max_ns=436904.3 roundtrips_per_s=1851006 total_ms=540 bad=0
+stream 10M busy-poll        msgs_per_s=46286131 ns_per_msg=21.6 checksum=ok
+stream 10M futex (spin=0)   msgs_per_s=3430237 ns_per_msg=291.5 checksum=ok
+stream 10M hybrid (spin=4k) msgs_per_s=5974100 ns_per_msg=167.3 checksum=ok
+-- mtd ipc
+mtd pingpong busy-poll  rtt_mean_ns=795 roundtrips_per_s=1256481 bad=0
+mtd pingpong futex      rtt_mean_ns=7469 roundtrips_per_s=133875 bad=0
+mtd stream busy-poll    msgs_per_s=5439180 ns_per_msg_x10=1838 checksum=ok
+mtd stream futex        msgs_per_s=5508853 ns_per_msg_x10=1815 checksum=ok
+## round 5 load=5.26 12.36 19.65
+-- ours sha
+sha256 64MiB MB/s=110.4
+sha512 64MiB MB/s=162.8
+-- ours sha x8
+sha256 scalar 8x4MiB MB/s=133.5 | sha256 AVX2 8-way MB/s=346.8
+scalar lane0 4656153f1921ea9f09001428d189084d3db94509dd71990a8a971cfa02998087
+avx2   lane0 4656153f1921ea9f09001428d189084d3db94509dd71990a8a971cfa02998087
+-- mtd sha
+sha256 64MiB MB/s=88 sha512 64MiB MB/s=141 acc=1008
+-- ours ed
+ed25519 verify/s=3139 sign/s=2690 verified_ok=2000 arena_bytes_per_verify=393680 per_sign=505568
+-- mtd ed
+ed25519 verify/s=3417 sign/s=4578 verified_ok=2000
+-- ours ipc
+lsc phase0 futex-ring spike (pure Lean, own backend, no libc)
+pingpong busy-poll         rtt_p50_ns=574.1 p99_ns=696.6 p99.9_ns=812.4 max_ns=371359.6 roundtrips_per_s=1652814 total_ms=605 bad=0
+pingpong futex (spin=0)    rtt_p50_ns=6864.9 p99_ns=9048.2 p99.9_ns=25183.1 max_ns=436903.6 roundtrips_per_s=137649 total_ms=7264 bad=0
+pingpong hybrid (spin=4k)  rtt_p50_ns=546.6 p99_ns=691.6 p99.9_ns=980.8 max_ns=436904.2 roundtrips_per_s=1647745 total_ms=606 bad=0
+stream 10M busy-poll        msgs_per_s=41757809 ns_per_msg=23.9 checksum=ok
+stream 10M futex (spin=0)   msgs_per_s=2316193 ns_per_msg=431.7 checksum=ok
+stream 10M hybrid (spin=4k) msgs_per_s=6303006 ns_per_msg=158.6 checksum=ok
+-- mtd ipc
+mtd pingpong busy-poll  rtt_mean_ns=812 roundtrips_per_s=1230668 bad=0
+mtd pingpong futex      rtt_mean_ns=7720 roundtrips_per_s=129517 bad=0
+mtd stream busy-poll    msgs_per_s=5174142 ns_per_msg_x10=1932 checksum=ok
+mtd stream futex        msgs_per_s=5926815 ns_per_msg_x10=1687 checksum=ok
+-- openssl reference (not linked into either)
+type          16384 bytes
+sha256         1729351.78k
+sha512          765378.56k
