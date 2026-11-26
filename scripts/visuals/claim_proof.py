@@ -19,25 +19,27 @@ ROWS = [
     ("ok", "\u2713 PROVEN", "Pure Lean, no asm",
      "syscall \u00b7 atomics \u00b7 futex are intrinsics \u00b7 effect checker blocks dropped/reordered syscalls"),
     ("ok", "\u2713 PROVEN", "Raw futex IPC",
-     "1M round trips \u00b7 0 bad \u00b7 ping-pong p50 521\u2013552 ns \u00b7 1.65\u20131.78M rt/s"),
-    ("ok", "\u2713 PROVEN", "Matches C (same machine, back to back)",
-     "stream 17\u201329 ns/msg vs gcc -O2 18\u201342 \u00b7 ping-pong p50 level with C (532\u2013568 ns)"),
+     "0 bad replies \u00b7 busy ping-pong p50 494 ns, 1.88M rt/s \u00b7 futex p50 7.0 \u00b5s \u00b7 W^X static ELF"),
+    ("ok", "\u2713 CLOSE", "Near C on latency, ahead on futex streaming",
+     "ping-pong p50 494 vs C 438 / cached-C 425 ns (1.1\u20131.3\u00d7) \u00b7 futex stream 353 vs 503 ns/msg"),
+    ("next", "\u25f7 GAP", "Busy streaming vs cached-index C",
+     "24.2 vs 9.2 ns/msg (~2.6\u00d7) \u00b7 vs C without cached idx 20.5 \u00b7 live-demo session; earlier 17\u201329 superseded"),
     ("ok", "\u2713 DONE", "Crypto in pure Lean (P1)",
      "SHA-256/512 FIPS 180-4 \u2713 \u00b7 ed25519 RFC 8032 \u2713 \u00b7 AVX2 intrinsics: 8-way SHA-256 2.6\u00d7 scalar"),
     ("next", "\u25f7 GAP", "Crypto speed vs tuned C",
-     "SHA-256 130 vs 1,870 MB/s (SHA-NI) \u00b7 verify 3.0k vs 11k\u201324k/s \u00b7 sign 2.6k vs 31k\u201360k/s"),
+     "SHA-256 134 vs 1,913 MB/s (SHA-NI) \u00b7 verify 3.1k vs 12k\u201325k/s \u00b7 sign 2.6k vs 38k\u201360k/s (live demo)"),
     ("next", "\u25f7 PENDING", "QUIC + TLS 1.3 (P2)", "required to send any tx to the leader TPU"),
     ("next", "\u25f7 PENDING", "Gossip \u00b7 shreds \u00b7 replay \u00b7 accounts DB \u00b7 voting (P3\u2013P5)",
      "the full-node bulk; the true \u201ceasy?\u201d test"),
     ("next", "\u25f7 LIMITS", "Runtime gaps",
      "no RC/free yet (arena reset per crypto op) \u00b7 Nat > 2^62 traps \u00b7 panics trap"),
 ]
-FOOT = ("Phase 1: correct crypto in pure Lean; IPC at C speed, crypto speed is the open gap.",
+FOOT = ("IPC within ~1.1\u20131.3\u00d7 of C latency, ahead in futex streaming; busy streaming and crypto trail tuned C.",
         "\u201cEasy\u201d for the whole client is still being tested phase by phase.")
 
 def main(rows=ROWS, foot=FOOT, out=None):
     out = out or os.path.join(os.path.dirname(__file__), "..", "..", "visuals", "claim-proof.png")
-    W, H = 9.45, 11.0
+    W, H = 9.45, 11.8
     fig = plt.figure(figsize=(W, H), dpi=100, facecolor=BG)
     ax = fig.add_axes([0, 0, 1, 1]); ax.set_xlim(0, W * 100); ax.set_ylim(H * 100, 0); ax.axis("off")
     ax.text(472, 38, "The claim", color=DIM, fontsize=11, ha="center", va="center")

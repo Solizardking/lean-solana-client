@@ -13,7 +13,7 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 | Phase | Scope | Status |
 |---|---|---|
 | **P0** | Own backend: Lean IR → x86-64 → static ELF, tiny Lean runtime, futex SPSC ring ping-pong | ✅ done ([PHASE0.md](PHASE0.md)) |
-| **P0.5** | Effect checker, register allocation, inlining, closures, Array/ByteArray, W^X ELF, streaming at C speed | ✅ done ([PHASE05.md](PHASE05.md)) |
+| **P0.5** | Effect checker, register allocation, inlining, closures, Array/ByteArray, W^X ELF, IPC within ~1.1–1.3× of C latency (behind cached-index C on busy streaming) | ✅ done ([PHASE05.md](PHASE05.md)) |
 | **P1** | SHA-256 / SHA-512 / ed25519 on ByteArray, SIMD intrinsics, crypto benchmarks | ✅ done: correct, slower than tuned C ([PHASE1.md](PHASE1.md)) |
 | P2 | QUIC + TLS 1.3 (send transactions to the leader TPU) | ⏳ pending |
 | P3 | Gossip, shreds, erasure coding | ⏳ pending |
@@ -27,7 +27,7 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 *Phase 0: the first pure-Lean futex ping-pong compiled by lsc.*
 
 ![Phase 0.5 before/after](visuals/phase05-before-after.png)
-*Phase 0.5: register allocation, inlining and the stream fixes vs Phase 0 and a gcc -O2 C baseline.*
+*Phase 0.5 (before the streaming fixes): Phase 0 vs P0.5 vs a gcc -O2 C baseline, from an earlier session. For current lsc vs C numbers see [Benchmarks](#benchmarks-real-numbers).*
 
 ## Live demo
 
@@ -84,16 +84,37 @@ Busy-poll, pure-futex and hybrid (spin, then sleep) modes are all supported. A D
 
 Two processes on separate cores of an 8 vCPU Xeon VM (Linux 6.12). Ranges are min–max over repeated interleaved runs. The machine shares its host with other workloads, so expect noise. Raw output is in `evidence/`.
 
-| Metric | Phase 0 | **P0.5 final** | gcc -O2 C baseline |
-|---|---|---|---|
-| Stream, busy-poll (ns/msg) | 84–97 | **17–29** | 18–42 |
-| Ping-pong RTT p50, busy-poll | 678–681 ns | **521–552 ns** | 532–568 ns |
-| Ping-pong round trips/s, busy-poll | 1.38–1.41 M | **1.65–1.78 M** | 1.67–1.80 M |
-| Ping-pong RTT p50, hybrid | 643–715 ns | **479–600 ns** | — |
-| Ping-pong RTT p50, futex only | 7.4–7.8 µs | **7.0–7.4 µs** | — |
-| Binary | static, no libc | static, no libc, 28 KB, no RWX | static (gcc) |
+**IPC, current numbers (live-demo session, Nov 26, 2026):** lsc is within ~1.1–1.3× of gcc -O2 C on ping-pong latency, ahead in futex streaming (353 vs 503 ns/msg), and ~2.6× behind a cached-index C ring on busy streaming (24.2 vs 9.2 ns/msg).
 
-**Caveat:** the C baseline (`evidence/c-baseline-throwaway/pp.c`, comparison only, never linked) does **not** use cached head/tail indices, which lsc's ring does. A C ring with the same trick would likely be faster. Earlier, under different machine conditions, the same C binary measured 6.6–9 ns/msg on the stream test.
+Measured by the live demo (`./demo/run.sh`), with lsc and both C rings taking turns on the same two cores. Each value is the slice average logged in `evidence/live_demo_session.txt`. Lower is better except round trips/s.
+
+| Metric | **lsc (pure Lean)** | gcc -O2 C, no cached idx | gcc -O2 C + cached idx | lsc vs best C |
+|---|---|---|---|---|
+| Ping-pong RTT p50, busy-poll | **494 ns** | 438 ns | 425 ns | 1.16× slower |
+| Ping-pong RTT p99, busy-poll | **606 ns** | 546 ns | 570 ns | 1.11× slower |
+| Ping-pong round trips/s, busy-poll | **1.88 M** | 1.81 M | 1.95 M | 0.96× |
+| Ping-pong RTT p50, hybrid | **488 ns** | 376 ns | — | 1.30× slower |
+| Ping-pong RTT p50, futex only | **7.04 µs** | 7.07 µs | — | parity |
+| Stream, busy-poll (ns/msg) | **24.2** | 20.5 | 9.2 | 2.6× slower |
+| Stream, hybrid (ns/msg) | **157** | 162 | — | parity |
+| Stream, futex only (ns/msg) | **353** | 503 | — | 1.4× faster |
+| Binary | static, no libc, 28 KB, no RWX | dynamic (glibc) | dynamic (glibc) | |
+
+The C ring (`demo/c/ring_live.c`) uses the same protocol and output format as the lsc ring and is a reference only, never linked. The "no cached idx" build matches the original Phase-0 baseline. The "+ cached idx" build adds the same cached head/tail trick lsc uses, so it's the fair comparison for algorithm and compiler together. Single shared VM, so expect noise between sessions.
+
+**Superseded:** an earlier session (P0.5) reported stream 17–29 ns/msg against a C baseline at 18–42 and ping-pong "level with C". That C baseline had no cached indices and was run under different machine conditions. Those numbers are kept for history in [PHASE05.md](PHASE05.md) and `evidence/p05_step1_runs.txt`, but the table above replaces them.
+
+<details><summary>Earlier P0.5 session table (superseded)</summary>
+
+| Metric | Phase 0 | P0.5 final | gcc -O2 C baseline (no cached idx) |
+|---|---|---|---|
+| Stream, busy-poll (ns/msg) | 84–97 | 17–29 | 18–42 |
+| Ping-pong RTT p50, busy-poll | 678–681 ns | 521–552 ns | 532–568 ns |
+| Ping-pong round trips/s, busy-poll | 1.38–1.41 M | 1.65–1.78 M | 1.67–1.80 M |
+| Ping-pong RTT p50, hybrid | 643–715 ns | 479–600 ns | — |
+| Ping-pong RTT p50, futex only | 7.4–7.8 µs | 7.0–7.4 µs | — |
+
+</details>
 
 ### Phase 1: crypto (pure Lean, compiled by lsc)
 

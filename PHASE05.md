@@ -96,9 +96,11 @@ The per-message `mfence` was not the bottleneck: busy-poll mode issues no fence 
 | + imm/addr folding, loop RA, parallel moves (**now**) | **17–29** | **34–59 M** |
 | gcc -O2 C baseline, same machine, interleaved runs | 18–42 | 24–55 M |
 
-The C baseline was re-run interleaved with lsc because machine conditions differed from the earlier measurement: C measured 6.6–9 ns/msg then and 18–42 ns/msg now. Under the same conditions, lsc stream throughput now **matches the throwaway C baseline**. The C baseline still has no cached indices, so a C build with that trick would be faster again. Raw runs are in `evidence/p05_step1_runs.txt`.
+The C baseline was re-run interleaved with lsc because machine conditions differed from the earlier measurement: C measured 6.6–9 ns/msg then and 18–42 ns/msg now. In that session, lsc stream throughput was in the same range as the throwaway C baseline. That baseline has no cached indices, though, and a C build with the trick is much faster (see the update below). Raw runs are in `evidence/p05_step1_runs.txt`.
 
-Ping-pong (same run set): busy p50 **521–552 ns** vs C 532–568 ns; hybrid p50 479–600 ns; 1.65–1.78 M round trips/s busy vs C 1.67–1.80 M. These are now level within noise. Before this work it was 552 vs 425–482 ns.
+Ping-pong (same run set): busy p50 **521–552 ns** vs C 532–568 ns; hybrid p50 479–600 ns; 1.65–1.78 M round trips/s busy vs C 1.67–1.80 M. In that session these were level within noise. Before this work it was 552 vs 425–482 ns.
+
+> **Update (superseded numbers):** the live demo (`./demo/run.sh`) later re-measured all of this back to back against a matching C ring, with and without cached indices (`evidence/live_demo_session.txt`). lsc is within ~1.1–1.3× of gcc -O2 C on ping-pong latency, ahead in futex streaming (353 vs 503 ns/msg), and ~2.6× behind a cached-index C ring on busy streaming (24.2 vs 9.2 ns/msg). Busy ping-pong p50 was 494 ns for lsc against 438 ns for C and 425 ns for cached-index C, and hybrid p50 was 488 against 376 ns. The figures in this section are kept as history; the README's benchmark table is current.
 
 ## 4. Closures
 - `pap f ys` allocates a Lean-layout closure: `[hdr tag 245][fn ptr][arity | fixed<<16][fixed args…]`.
