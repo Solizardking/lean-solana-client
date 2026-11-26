@@ -100,7 +100,7 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   let .str (.str .anonymous pre) op := c | return false
   let some w := widthOf pre | return false
   let bin (k : CG Unit) : CG Bool := do argVar f ys 0 rax; argVar f ys 1 rcx; k; return true
-  let immOf : Option Nat := match ys[1]! with
+  let immOf : Option Nat := match ys[1]?.getD .erased with
     | .var v => f.consts.get? v.idx
     | .erased => none
   -- reg-imm fast path for common ops
@@ -291,6 +291,23 @@ def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
       emitSyscallWith f 202 #[argVar f ys 0 rax, asm (movRI rax 1), argVar f ys 1 rax, asm (movRI rax 0)]
       return true
   | "after" => do argVar f ys 1 rax; return true
+  | "afterBytes" => do argVar f ys 1 rax; return true
+  | "bswap32" => do argVar f ys 0 rax; asm (bswap32 rax); return true
+  | "bswap64" => do argVar f ys 0 rax; asm (bswap64 rax); return true
+  | "rotr32" | "rotr64" => do
+      let w64 := op == "rotr64"
+      argVar f ys 0 rax
+      match (match ys[1]?.getD .erased with | .var v => f.consts.get? v.idx | _ => none) with
+      | some n => asm (if w64 then rorI64 rax (n % 64) else rorI32 rax (n % 32))
+      | none => do argVar f ys 1 rcx; asm (if w64 then rorCl64 rax else rorCl32 rax)
+      return true
+  | "mulHi" => do argVar f ys 0 rax; argVar f ys 1 rcx; asm (do mulR rcx; movRR rax rdx); return true
+  | "strData" => do argVar f ys 0 rax; asm (addRI rax 32); return true
+  | "strLen" => do argVar f ys 0 rax; asm (do loadQ rax rax 8; subRI rax 1); return true
+  | "bytesPtr" | "bytesAlloc" => do
+      let l ← funLabel (if op == "bytesPtr" then `LscRt.bytesPtr else `LscRt.bytesAlloc)
+      for y in ys.reverse do (do loadArg f rax y; asm (push rax))
+      asm (call l); asm (addRI rsp (8 * ys.size)); return true
   | "globals" => do let g := (← get).globalsLbl; asm (leaRip rax g); return true
   | "writeStr" => do   -- write(fd, s.data, s.size-1)
       emitSyscallWith f 1 #[argVar f ys 0 rax,

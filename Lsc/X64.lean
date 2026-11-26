@@ -117,6 +117,14 @@ def ret : AsmM Unit := byte 0xC3
 def callR (r : Reg) : AsmM Unit := bytes [rex false 0 0 r, 0xFF, modrm 3 2 r]
 def ccA := 7
 def ccO := 0
+def rorI32 (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex false 0 0 dst, 0xC1, modrm 3 1 dst, n]
+def rorI64 (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex true 0 0 dst, 0xC1, modrm 3 1 dst, n]
+def rorCl32 (dst : Reg) : AsmM Unit := bytes [rex false 0 0 dst, 0xD3, modrm 3 1 dst]
+def rorCl64 (dst : Reg) : AsmM Unit := bytes [rex true 0 0 dst, 0xD3, modrm 3 1 dst]
+def bswap32 (r : Reg) : AsmM Unit := bytes [rex false 0 0 r, 0x0F, 0xC8 + r % 8]
+def bswap64 (r : Reg) : AsmM Unit := bytes [rex true 0 0 r, 0x0F, 0xC8 + r % 8]
+/-- unsigned rdx:rax := rax * r -/
+def mulR (r : Reg) : AsmM Unit := bytes [rex true 0 0 r, 0xF7, modrm 3 4 r]
 def push (r : Reg) : AsmM Unit := do
   if r ≥ 8 then byte 0x41
   byte (0x50 + r % 8)

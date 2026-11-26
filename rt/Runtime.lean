@@ -128,4 +128,15 @@ def arrPop (es h : UInt64) : UInt64 :=
     let h2 := newArr (sz - 1) buf old
     let t := toDiff h h2 (sz - 1) old h2
     after t h2
+
+def bytesPtr (h t : UInt64) : UInt64 :=
+  let t := reroot 1 h t
+  let buf := load64 (h + 24) t
+  buf + 8
+
+def bytesAlloc (n t : UInt64) : UInt64 :=
+  let c := if n == 0 then 8 else n
+  let buf := alloc (after t (8 + c))
+  let t := store64 buf c buf
+  newArr n buf t
 end LscRt

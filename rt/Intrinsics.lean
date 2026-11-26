@@ -27,6 +27,22 @@ namespace LSC
 @[never_extract, extern "lsc_futex_wake"] opaque futexWake (addr n w : UInt64) : UInt64
 /-- returns `v`, but only after `w` has been computed -/
 @[extern "lsc_after"] opaque after (w v : UInt64) : UInt64
+/-- identity on `b`, with a data dependency on token `w` -/
+@[extern "lsc_after_bytes"] opaque afterBytes (w : UInt64) (b : ByteArray) : ByteArray
+-- pure bit/arith intrinsics (single instructions)
+@[extern "lsc_bswap32"] opaque bswap32 (x : UInt32) : UInt32
+@[extern "lsc_bswap64"] opaque bswap64 (x : UInt64) : UInt64
+@[extern "lsc_rotr32"] opaque rotr32 (x n : UInt32) : UInt32
+@[extern "lsc_rotr64"] opaque rotr64 (x n : UInt64) : UInt64
+/-- high 64 bits of the unsigned 128-bit product -/
+@[extern "lsc_mul_hi"] opaque mulHi (a b : UInt64) : UInt64
+/-- address / byte length of a string literal's UTF-8 data (immutable) -/
+@[extern "lsc_str_data"] opaque strData (s : @& String) : UInt64
+@[extern "lsc_str_len"] opaque strLen (s : @& String) : UInt64
+/-- raw data pointer of a ByteArray (reroots its version tree, hence effectful) -/
+@[never_extract, extern "lsc_bytes_ptr"] opaque bytesPtr (b : @& ByteArray) (w : UInt64) : UInt64
+/-- fresh ByteArray of size n (contents unspecified) -/
+@[never_extract, extern "lsc_bytes_alloc"] opaque bytesAlloc (n w : UInt64) : ByteArray
 /-- address of the 64 KiB static globals area -/
 @[extern "lsc_globals"] opaque globals (w : UInt64) : UInt64
 /-- write(fd, s.utf8, s.utf8ByteSize) -/
