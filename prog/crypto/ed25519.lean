@@ -339,4 +339,25 @@ def verify (pk msg len sig buf w : UInt64) : UInt64 :=
   let e := geEncode q
   let ok := e.w0 == r0 && e.w1 == r1 && e.w2 == r2 && e.w3 == r3
   after (after r3 k.w0) (if ok then 1 else 0)
+/-- 1 if [8]P is the identity (P has small order) -/
+def isSmallOrder (p : Ge) : UInt64 :=
+  let q := geDbl (geDbl (geDbl p))
+  feEq q.x feZero
+
+/-- Strict verify (the rules of ed25519-dalek `verify_strict`, which Solana uses): RFC 8032
+    verify plus rejection of small-order public keys A and small-order or undecodable R. -/
+def verifyStrict (pk msg len sig buf w : UInt64) : UInt64 :=
+  let a0 := load64 pk w
+  let a1 := load64 (pk + 8) a0
+  let a2 := load64 (pk + 16) a1
+  let a3 := load64 (pk + 24) a2
+  let r0 := load64 sig a3
+  let r1 := load64 (sig + 8) r0
+  let r2 := load64 (sig + 16) r1
+  let r3 := load64 (sig + 24) r2
+  let dA := geDecode a0 a1 a2 a3
+  let dR := geDecode r0 r1 r2 r3
+  if dA.ok == 0 || dR.ok == 0 then after r3 0 else
+  if isSmallOrder dA.p == 1 || isSmallOrder dR.p == 1 then after r3 0 else
+  verify pk msg len sig buf r3
 end Ed

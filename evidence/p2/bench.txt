@@ -1,0 +1,21 @@
+== crypto (pinned to one core) ==
+lsc AES-128-GCM seal, 1200 B packets                 median      438.0 MB/s  (min 434.0, max 443.0, n=5)
+lsc X25519                                           median     4739.0 ops/s  (min 4595.0, max 4781.0, n=5)
+lsc HKDF-Expand-Label                                median   368421.0 ops/s  (min 367254.0, max 375761.0, n=5)
+openssl 3.5 AES-128-GCM (AES-NI+PCLMUL/AVX), 1200 B  median     5778.0 MB/s  (min 5645.8, max 5853.6, n=3)
+openssl 3.5 X25519                                   median    35049.5 ops/s  (min 34986.0, max 35211.0, n=3)
+== handshake latency (client start → handshake complete at client; loopback) ==
+lsc client → aioquic server                          median        5.1 ms  (min 4.5, max 6.8, n=20)
+aioquic client → aioquic server                      median        6.8 ms  (min 6.3, max 10.0, n=20)
+lsc client → quinn server                            median        3.7 ms  (min 3.5, max 5.2, n=20)
+aioquic client → quinn server                        median        5.5 ms  (min 4.9, max 9.0, n=20)
+== upload throughput (one stream, loopback) ==
+lsc client → quinn server, 50 MB upload              median      178.1 MB/s  (min 157.1, max 182.5, n=5)
+quinn-perf client → quinn server, 50 MiB (P50)       median     1392.8 MB/s  (min 1260.1, max 1424.5, n=5)
+aioquic client → quinn server, 50 MB upload          median       26.1 MB/s  (min 25.3, max 26.7, n=5)
+lsc client → aioquic server, 10 MB upload            median       21.3 MB/s  (min 20.6, max 23.0, n=3)
+aioquic client → aioquic server, 10 MB upload        median       19.9 MB/s  (min 19.6, max 21.2, n=3)
+== Solana TPU (local solana-test-validator 4.3.1) ==
+lsc TPU client → agave TPU (handshake incl. client cert) median        4.4 ms  (min 4.1, max 5.6, n=10)
+aioquic client → agave TPU (handshake, client cert)  median        5.2 ms  (min 4.7, max 6.9, n=10)
+Lean-signed transfers landed: 10/10

@@ -1,0 +1,115 @@
+{
+ "lsc AES-128-GCM seal, 1200 B packets": {
+  "n": 5,
+  "median": 438,
+  "min": 434,
+  "max": 443,
+  "unit": "MB/s"
+ },
+ "lsc X25519": {
+  "n": 5,
+  "median": 4739,
+  "min": 4595,
+  "max": 4781,
+  "unit": "ops/s"
+ },
+ "lsc HKDF-Expand-Label": {
+  "n": 5,
+  "median": 368421,
+  "min": 367254,
+  "max": 375761,
+  "unit": "ops/s"
+ },
+ "openssl 3.5 AES-128-GCM (AES-NI+PCLMUL/AVX), 1200 B": {
+  "n": 3,
+  "median": 5778.0132,
+  "min": 5645.7792,
+  "max": 5853.624,
+  "unit": "MB/s"
+ },
+ "openssl 3.5 X25519": {
+  "n": 3,
+  "median": 35049.5,
+  "min": 34986.0,
+  "max": 35211.0,
+  "unit": "ops/s"
+ },
+ "lsc client \u2192 aioquic server": {
+  "n": 20,
+  "median": 5.115,
+  "min": 4.516,
+  "max": 6.85,
+  "unit": "ms"
+ },
+ "aioquic client \u2192 aioquic server": {
+  "n": 20,
+  "median": 6.832,
+  "min": 6.319,
+  "max": 9.999,
+  "unit": "ms"
+ },
+ "lsc client \u2192 quinn server": {
+  "n": 20,
+  "median": 3.707,
+  "min": 3.547,
+  "max": 5.19,
+  "unit": "ms"
+ },
+ "aioquic client \u2192 quinn server": {
+  "n": 20,
+  "median": 5.493,
+  "min": 4.917,
+  "max": 8.957,
+  "unit": "ms"
+ },
+ "lsc client \u2192 quinn server, 50 MB upload": {
+  "n": 5,
+  "median": 178.1369302736539,
+  "min": 157.0672656164104,
+  "max": 182.5370750993914,
+  "unit": "MB/s"
+ },
+ "quinn-perf client \u2192 quinn server, 50 MiB (P50)": {
+  "n": 5,
+  "median": 1392.757660167131,
+  "min": 1260.0806451612905,
+  "max": 1424.5014245014245,
+  "unit": "MB/s"
+ },
+ "aioquic client \u2192 quinn server, 50 MB upload": {
+  "n": 5,
+  "median": 26.144146273361102,
+  "min": 25.34558707983353,
+  "max": 26.674775798509412,
+  "unit": "MB/s"
+ },
+ "lsc client \u2192 aioquic server, 10 MB upload": {
+  "n": 3,
+  "median": 21.26004005391546,
+  "min": 20.56593335403637,
+  "max": 22.998762666568535,
+  "unit": "MB/s"
+ },
+ "aioquic client \u2192 aioquic server, 10 MB upload": {
+  "n": 3,
+  "median": 19.898042430585683,
+  "min": 19.597237573391656,
+  "max": 21.236291973531085,
+  "unit": "MB/s"
+ },
+ "lsc TPU client \u2192 agave TPU (handshake incl. client cert)": {
+  "n": 10,
+  "median": 4.4,
+  "min": 4.11,
+  "max": 5.621,
+  "unit": "ms"
+ },
+ "aioquic client \u2192 agave TPU (handshake, client cert)": {
+  "n": 10,
+  "median": 5.1739999999999995,
+  "min": 4.684,
+  "max": 6.93,
+  "unit": "ms"
+ },
+ "tpu_landed": "10/10"
+}

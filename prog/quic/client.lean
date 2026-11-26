@@ -483,7 +483,7 @@ def onHsMsg (c t b n w : UInt64) : UInt64 :=
     let pk := ld c F_SRVPK sl
     if alg != 0x0807 || sl != 64 || pk != 1 then after pk 0 else
       let w := cvContent c "TLS 1.3, server CertificateVerify" pk
-      Ed.verify (c + A_SPK) (c + CVBUF) 130 (b + 4) (c + EDBUF) w
+      Ed.verifyStrict (c + A_SPK) (c + CVBUF) 130 (b + 4) (c + EDBUF) w
   else if t == 20 then  -- Finished
     let w := finishedMac c (c + A_SHS) (c + A_TMP + 32) w
     memEq (c + A_TMP + 32) b 32 w

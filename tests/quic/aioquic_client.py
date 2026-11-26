@@ -26,6 +26,7 @@ async def main():
         cfg.certificate = x509.CertificateBuilder().subject_name(nm).issuer_name(nm).public_key(k.public_key()).serial_number(1).not_valid_before(now - datetime.timedelta(days=1)).not_valid_after(now + datetime.timedelta(days=9)).sign(k, None)
         cfg.private_key = k
     data = bytes((i * 7 + 3) & 255 for i in range(n))
+    if alpn == 'perf': data = bytes(8) + data   # quinn-perf request header: download 0 bytes
     t0 = time.perf_counter()
     async with connect(host, port, configuration=cfg, create_protocol=P) as c:
         await c.wait_connected()
