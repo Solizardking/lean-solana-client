@@ -8,8 +8,9 @@
 | 1 | Effect safety: `@[never_extract]`, token-chain checker, regression tests | **done** | `2f2157f` |
 | 2 | Linear-scan register allocation, with `--no-ra` stack mode kept | **done** | `2e03e20` |
 | 3 | Inlining of small functions | **done** (also has a `--no-inline` switch) | `d2d7444` |
-| 4 | Closures (`pap`/`ap`, closure objects) | **not started**: still a compile error "closures unsupported" | — |
-| 5 | `Array`/`ByteArray` | **not started** | — |
+| 4 | Closures (`pap`/`ap`, closure objects) | **done** | `bf655e6` |
+| 5 | `Array`/`ByteArray` | **done** (persistent, no RC) | `80f1103` |
+| 1b | Streaming bottleneck (perf-driven) | **done** | `59539e6` |
 | 6 | Split ELF: R+X text and R+W data, no RWX | **done** | `065bbe9` |
 | 7 | Benchmark re-run against Phase 0 and gcc -O2 | **done** (below) | this commit |
 
@@ -75,23 +76,60 @@
 - **Streaming:** not fixed. It is still about 8–11× slower than C, and RA and inlining barely moved it (77–91 ns/msg across all lsc builds). Codegen overhead alone doesn't explain that. My working hypothesis: per-message call/return overhead in the non-inlinable recursive `pop`/`waitSpace` loops, plus our producer waiting on each tail load where C's out-of-order execution overlaps them. **Next:** run `perf stat`/`perf record` on the stream test, lower self-recursive loops into in-function loops, and cache `head` and `tail` locally the way Firedancer's fseq/credits do.
 - **Correctness:** all 9 benchmark runs had `bad=0` and every stream checksum was `ok`.
 
+## 1b. Streaming bottleneck (continuation)
+Profiled with `perf record -e cpu-clock` (the VM has no hardware counters), mapping IPs through `out/stream.map`.
+
+| Profile | Where the time went | Fix |
+|---|---|---|
+| Before | consumer `load head` 25%, producer `load tail` in `waitSpace` 24%, slot load 11% | Each message bounced both index cache lines between cores. **Cached indices**: the producer keeps `tail` in `PCACHE@384` and the consumer keeps `head` in `CCACHE@512`, each on its own 128 B line. The shared line is re-read only when the cached view says the ring is full or empty. |
+| After the cache fix | `pop` 43%, `push` 37% (no longer inlined), `waitSpace` 9% | Codegen overhead: reg-imm ALU/compare forms, `load64 (r+K)` folded into `[reg+K]` (the RA keeps the base live), inline threshold raised from 24 to 40. |
+| After imm/folding | `feed`/`pop` loop bodies: loop-carried parameters spilled to the stack, tail-call args moved through push/pop | **Loop-aware spills**: never evict a loop-carried parameter of a self-tail-recursive function. **Parallel-move tail calls**: direct moves, with the stack used only for real cycles. |
+
+The per-message `mfence` was not the bottleneck: busy-poll mode issues no fence per message, and fences appear only in the futex sleep handshake. False sharing was already avoided because head, tail and waiting each have their own 128 B line.
+
+### Before/after (stream busy, ns/msg; lower is better)
+| Build | ns/msg | msgs/s |
+|---|---|---|
+| Phase 0 (stack only) | 84–97 | 10.4–11.9 M |
+| P0.5 RA + inline (previous) | 75–78 | 12.7–13.3 M |
+| + cached head/tail | 46–56 | 18–22 M |
+| + imm/addr folding, loop RA, parallel moves (**now**) | **17–29** | **34–59 M** |
+| gcc -O2 C baseline, same box, interleaved runs | 18–42 | 24–55 M |
+
+I re-ran the C baseline interleaved with lsc today because the box behaves differently from the earlier session. C measured 6.6–9 ns then and 18–42 ns now, with the 1-minute load around 4. Under the same conditions, lsc stream throughput now **matches the throwaway C baseline**. The C baseline still has no cached indices, so a C build with that trick would be faster again. Raw runs are in `evidence/p05_step1_runs.txt`.
+
+Ping-pong (same session): busy p50 **521–552 ns** vs C 532–568 ns; hybrid p50 479–600 ns; 1.65–1.78 M round trips/s busy vs C 1.67–1.80 M. These are now level within noise. Before this work it was 552 vs 425–482 ns.
+
+## 4. Closures
+- `pap f ys` allocates a Lean-layout closure: `[hdr tag 245][fn ptr][arity | fixed<<16][fixed args…]`.
+- `ap c ys` calls a **backend-emitted generic apply** (`_lsc.apply`, the analogue of `lean_apply_n`), which handles exact application, under-application (a new closure with the extra args appended) and over-application (call with `arity-fixed` args, then apply the result to the rest).
+- `pap X._boxed` where `X` is a builtin (e.g. `UInt64.add`) gets a synthesized boxed wrapper (unbox → builtin → box).
+- Test: `tests/run_closures.sh`. Lambdas, partial application, higher-order loops, under-application through a closure stored in a structure, and over-application through `idf` all pass in default, `--no-ra` and `--no-inline` modes.
+
+## 5. Array / ByteArray
+- These run in the **Lean runtime** (`rt/Runtime.lean`, `LscRt.arr*`), built on load/store intrinsics with the checker's token threading. Codegen maps `Array.push/size/get!/getInternal/uget/set!/uset/pop/mkEmpty` and the `ByteArray` equivalents onto them, untagging `Nat` indices.
+- With no RC, a buffer can never be known to be unshared, so updates use **Baker's rerooting persistent arrays**. The newest version owns the buffer; the previous version becomes a `Diff(next, idx, oldval)`. Linear use is O(1) per get, set and push (amortized doubling on growth), and old versions stay correct because reading one reroots the buffer to it. The test checks branching pushes from the same old version and alternating old/new reads.
+- `Nat` is now small tagged integers (2n+1). add, sub, mul, div, mod, compare, bitwise ops, `toNat` and `ofNat` are supported; overflow past 2^62 traps (no bignum yet). Lean panics (`outOfBounds`, `panic*`) trap with `ud2`.
+- Microbench (`prog/arrbench.lean`): 10M `ByteArray.push` + sum, then 10M `set!` + sum, about 1.8 s user (about 45 ns/op). Each update allocates a 48 B version handle in the arena, and page faults account for much of the sys time. RC/uniqueness or a region policy is what brings this down.
+- Test: `tests/run_arrays.sh` passes in all 3 modes.
+
 ## Still unsupported after P0.5
-- Closures and arrays (steps 4 and 5 above).
+- Array version handles are never freed (arena); no `Array` literal fast path; `Subarray`/`String` ops are not mapped.
 - `Nat` bignum, reference counting/GC, `Float`, `struct`/`union` IR types.
 - Only self tail calls become jumps; mutual recursion grows the stack.
 - No multi-module imports; sources are concatenated.
 - Recursive functions are never inlined.
 
 ## Next
-1. Closures, with a backend-emitted apply routine for under- and over-application.
-2. `Array`/`ByteArray`/`UInt64` arrays with RC (or a region policy) and copy-on-write semantics, then the P1 crypto (SHA-256, SHA-512, ed25519) with SIMD intrinsics.
-3. The streaming-throughput investigation (perf).
-4. Lowering self-recursive loops.
-5. A peephole pass to remove redundant `mov`s.
+1. P1 crypto (SHA-256, SHA-512, ed25519) on `ByteArray`, then SIMD intrinsics.
+2. A uniqueness/region policy so linear array updates skip the version-handle allocation.
+3. A peephole pass to remove redundant `mov`s; mutual tail calls.
+4. A C baseline with cached indices, for an apples-to-apples ring comparison.
 
 ## Reproduce
 ```
 export PATH=$HOME/.elan/bin:$PATH && lake build
-./tests/run_effects.sh
-./.lake/build/bin/lsc build [--no-ra|--no-inline] out/pingpong prog/pingpong.lean && ./out/pingpong
+./tests/run_effects.sh && ./tests/run_closures.sh && ./tests/run_arrays.sh
+./.lake/build/bin/lsc build [--no-ra|--no-inline] out/pingpong prog/pp_lib.lean prog/pingpong.lean && ./out/pingpong
+./.lake/build/bin/lsc build out/stream prog/pp_lib.lean prog/stream.lean && ./out/stream
 ```
