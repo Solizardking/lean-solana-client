@@ -61,8 +61,9 @@ footer{margin-top:20px;color:var(--dim);font-size:12px}
    <span class="mono">lsc</span>, a pure-Lean Lean IR → x86-64 compiler emitting static ELFs with no libc. Everything below is the real binaries running <i>right now</i>.</p>
  </div>
  <div class="live"><div id="dot" class="dot"></div><div><div id="livetxt" class="mono" style="font-size:13px">connecting…</div>
-  <div class="sub mono" id="rate">— batches/s</div></div></div>
+  <div class="sub mono" id="rate">— batches/s</div><div class="sub" id="role">&nbsp;</div></div></div>
 </header>
+<div id="banner" style="display:none;margin:14px 0 0;padding:10px 14px;border-radius:12px;border:1px solid #f0b42966;background:#f0b42914;color:#ffd98a;font-size:13px"></div>
 <div class="machine" id="machine"></div>
 
 <div class="section"><h2>Ping-pong round trip</h2><span>two processes, shared mmap, two SPSC rings; 1 message out, 1 back. Lower latency / higher round-trips/s is better.</span></div>
@@ -98,7 +99,7 @@ footer{margin-top:20px;color:var(--dim);font-size:12px}
 <script>
 const COL={lsc:'var(--lsc)',lscx8:'var(--lscx8)',c:'var(--c)',ccached:'var(--ccached)',openssl:'var(--openssl)',sodium:'var(--sodium)'};
 const HEX={lsc:'#36e2b4',lscx8:'#7cf7d4',c:'#f59e42',ccached:'#ffcf6e',openssl:'#7aa2ff',sodium:'#c084fc'};
-let META=null, ST={}, RUN={ring:null,crypto:null}, FOCUS={ring:null,crypto:null}, nb=0, lastT=performance.now(), connected=false;
+let SID=null, DRIVER=false, META=null, ST={}, RUN={ring:null,crypto:null}, FOCUS={ring:null,crypto:null}, nb=0, lastT=performance.now(), connected=false;
 const $=id=>document.getElementById(id);
 const fmt=(v,d=0)=>v==null||!isFinite(v)?'—':v>=1e6?(v/1e6).toFixed(2)+'M':v>=1e4?Math.round(v).toLocaleString():v.toFixed(d);
 // tweened counters
@@ -109,10 +110,11 @@ async function init(){
  const s=await (await fetch('/api/state')).json(); ST=s.state; RUN=s.running; FOCUS=s.focus;
  const m=META, elf=m.elf.live_ring||{};
  $('machine').innerHTML=[['host',m.host],['cpu',m.cpu],['vCPUs',m.vcpus],['virt',m.virt],['kernel',m.kernel],
-  ['ring CPUs',m.ring_cpus.join(' ↔ ')],['crypto CPU',m.crypto_cpu],['AVX2',m.avx2?'yes':'no'],['SHA-NI',m.sha_ni?'yes (openssl uses it; lsc does not yet)':'no'],
+  ['CPUs available',m.affinity.length+(m.cpu_mhz?' @ '+Math.round(+m.cpu_mhz)+' MHz':'')],['ring CPUs',m.ring_cpus.join(' ↔ ')],['crypto CPU',m.crypto_cpu],['AVX2',m.avx2?'yes':'no'],['SHA-NI',m.sha_ni?'yes (openssl uses it; lsc does not yet)':'no'],
   ['repo',m.commit+(m.dirty?'+local':'')],['lean',m.lean.replace('leanprover/lean4:','')],
   ['live_ring ELF',elf.bytes?`${(elf.bytes/1024).toFixed(0)} KiB, ${elf.static?'static, no interp':'DYNAMIC'}${elf.rwx?', RWX!':', no RWX'}`:'?'],
   ['session',m.started]].map(([k,v])=>`<span class="chip">${k} <b>${v}</b></span>`).join('');
+ if(m.cloud){const b=$('banner');b.style.display='block';b.innerHTML=`<b>Shared cloud vCPU.</b> This copy runs on a Railway container (${m.affinity.length} vCPUs available, ${m.cpu}). Neighbours share the host, so numbers are noisier than on dedicated hardware, and absolute values differ from the README. lsc and its baselines alternate on the same vCPUs, so compare rows with each other. Benchmarks run only while someone is watching; every tab sees the same stream and one tab at a time drives.`}
  $('caveats').innerHTML=[
   `Single shared VM (${m.virt}, ${m.vcpus} vCPUs); vCPU↔core mapping and host noise are outside our control. Numbers move between sessions; compare rows within one session.`,
   `Two lanes run concurrently (ring on CPUs ${m.ring_cpus.join('/')}, crypto on CPU ${m.crypto_cpu}); inside a lane, lsc and its baselines take turns in ${m.slice_s}s slices on the same CPUs.${m.serial?' (serial mode: lanes do not overlap)':''}`,
@@ -130,7 +132,9 @@ function connect(){
  es.onopen=()=>{connected=true};
  es.onerror=()=>{connected=false;$('dot').className='dot';$('livetxt').textContent='reconnecting…'};
  es.onmessage=e=>{const ev=JSON.parse(e.data);
-  if(ev.type==='batch'){const s=ST[ev.id];s.last=ev.last;s.slice=ev.slice;if(ev.hist)s.hist=ev.hist;s.ok=ev.ok;s.batches=ev.batches;nb++;pushRaw(`[${ev.id}] ${ev.raw}`);render(ev.id)}
+  if(ev.type==='hello'){SID=ev.sid}
+  else if(ev.type==='driver'){DRIVER=ev.you;$('role').innerHTML=(ev.you?'<b style="color:var(--ok)">you are driving</b> (click rows to pin)':'watching the shared stream')+` · ${ev.viewers} viewer${ev.viewers==1?'':'s'}`}
+  else if(ev.type==='batch'){const s=ST[ev.id];s.last=ev.last;s.slice=ev.slice;if(ev.hist)s.hist=ev.hist;s.ok=ev.ok;s.batches=ev.batches;nb++;pushRaw(`[${ev.id}] ${ev.raw}`);render(ev.id)}
   else if(ev.type==='running'){RUN[ev.lane]=ev.id;render()}
   else if(ev.type==='slice_end'){ST[ev.id].spark=ev.spark}
   else if(ev.type==='focus'){FOCUS=ev.focus;render()}};
@@ -139,7 +143,7 @@ function connect(){
   if(connected){$('dot').className='dot'+(r>0?' on':'');$('livetxt').textContent=r>0?'LIVE · binaries running':'idle'}},1000);
 }
 const rawLines=[];function pushRaw(l){rawLines.push(l.length>140?l.slice(0,140)+'…':l);if(rawLines.length>14)rawLines.shift();$('raw').textContent=rawLines.join('\n')}
-function focus(id){fetch('/api/focus',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id})})}
+function focus(id){if(!DRIVER){$('role').innerHTML='another tab is driving; you are watching';return}fetch('/api/focus',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({id,sid:SID})})}
 const IMPLS_RING=['lsc','c','ccached'];
 function render(changed){
  // hero

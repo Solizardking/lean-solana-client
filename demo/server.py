@@ -10,7 +10,7 @@ Two lanes run concurrently: the ring lane (CPUs RING_A/RING_B) and the crypto la
 Within a lane, one workload runs at a time; lsc and its baselines alternate in the same lane.
 """
 import argparse, bisect, collections, json, math, os, platform, queue, signal, socket
-import struct, subprocess, sys, threading, time
+import secrets, struct, subprocess, sys, threading, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -20,16 +20,31 @@ sys.path.insert(0, HERE)
 import edrecord  # noqa: E402
 
 ap = argparse.ArgumentParser()
-ap.add_argument("--host", default="127.0.0.1")
-ap.add_argument("--port", type=int, default=8787)
+ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
+ap.add_argument("--port", type=int, default=int(os.environ.get("PORT", "8787")))
+ap.add_argument("--cloud", action="store_true", default=os.environ.get("DEMO_CLOUD") == "1",
+                help="shared-cloud banner + public-safety limits")
+ap.add_argument("--max-viewers", type=int, default=int(os.environ.get("DEMO_MAX_VIEWERS", "40")))
+ap.add_argument("--bin", default=os.environ.get("DEMO_BIN", ""), help="directory with live_ring/live_crypto/ring_live_c")
 ap.add_argument("--slice", type=float, default=1.6, help="seconds per workload slice")
 ap.add_argument("--ring-cpus", default="2,4")
 ap.add_argument("--crypto-cpu", type=int, default=6)
 ap.add_argument("--serial", action="store_true", help="one lane at a time (no concurrency)")
 ap.add_argument("--always", action="store_true", help="keep benchmarking with no viewer")
 args = ap.parse_args()
+if args.bin:
+    OUT = os.path.abspath(args.bin)
+AFF = sorted(os.sched_getaffinity(0))
 RA, RB = map(int, args.ring_cpus.split(","))
 CC = args.crypto_cpu
+if not {RA, RB, CC} <= set(AFF):          # e.g. a small cloud container: use what we are given
+    RA, RB = (AFF[0], AFF[1]) if len(AFF) >= 2 else (AFF[0], AFF[0])
+    CC = AFF[2] if len(AFF) >= 3 else AFF[0]
+    if len(AFF) < 3:
+        args.serial = True
+with open("/proc/cpuinfo") as _f:
+    _FLAGS = next((l for l in _f if l.startswith("flags")), "")
+HAVE_AVX2 = " avx2" in _FLAGS
 
 def have(mod):
     try:
@@ -76,7 +91,7 @@ REC = edrecord.record()
 MiB = 1 << 20
 CRYPTO = [
     ("sha256", "lsc", "lsc scalar", crypto_lsc(0, MiB, 12)),
-    ("sha256", "lscx8", "lsc AVX2 8-way", crypto_lsc(1, 256 * 1024, 16)),
+    ("sha256", "lscx8", "lsc AVX2 8-way", crypto_lsc(1, 256 * 1024, 16) if HAVE_AVX2 else None),
     ("sha256", "openssl", "openssl (hashlib)", base("sha256-openssl", MiB, 150)),
     ("sha512", "lsc", "lsc scalar", crypto_lsc(2, MiB, 16)),
     ("sha512", "openssl", "openssl (hashlib)", base("sha512-openssl", MiB, 80)),
@@ -126,6 +141,19 @@ STATE = {w["id"]: dict(id=w["id"], batches=0, last=None, slice=None, hist=None, 
 RUNNING = {"ring": None, "crypto": None}
 FOCUS = {"ring": None, "crypto": None}
 SUBS = set()
+ORDER = []          # SSE session tokens in connect order; ORDER[0] drives (focus control)
+SUBQ = {}           # token -> queue (directed "you drive / you watch" messages)
+
+def publish_driver():
+    with lock:
+        drv = ORDER[0] if ORDER else None
+        n = len(ORDER)
+        items = list(SUBQ.items())
+    for tok, q in items:
+        try:
+            q.put_nowait(json.dumps(dict(type="driver", you=(tok == drv), viewers=n)))
+        except queue.Full:
+            pass
 RAW = collections.deque(maxlen=40)
 T0 = time.time()
 viewers = threading.Event()
@@ -315,12 +343,15 @@ def meta():
     return dict(
         host=socket.gethostname(), cpu=cpu, vcpus=os.cpu_count(), kernel=platform.release(), virt=virt or "none",
         avx2="avx2" in flags, sha_ni="sha_ni" in flags,
-        commit=sh(f"git -C {ROOT} rev-parse --short HEAD"), dirty=bool(sh(f"git -C {ROOT} status --porcelain -- demo prog Lsc rt")),
-        lean=sh(f"cat {ROOT}/lean-toolchain"), gcc=sh("gcc --version | head -1"),
+        commit=(os.environ.get("DEMO_COMMIT") or os.environ.get("RAILWAY_GIT_COMMIT_SHA", "")[:7]) or sh(f"git -C {ROOT} rev-parse --short HEAD"),
+        dirty=False if (os.environ.get("DEMO_COMMIT") or os.environ.get("RAILWAY_GIT_COMMIT_SHA")) else bool(sh(f"git -C {ROOT} status --porcelain -- demo prog Lsc rt")),
+        lean=sh(f"cat {ROOT}/lean-toolchain") or "leanprover/lean4:v4.36.0", gcc=sh("gcc --version | head -1"),
         openssl=sh("python3 -c 'import ssl;print(ssl.OPENSSL_VERSION)'"),
         sodium=sh("python3 -c 'import nacl;print(\"PyNaCl \"+nacl.__version__)'") or "not installed",
         started=time.strftime("%Y-%m-%d %H:%M:%S %Z", time.localtime(T0)),
-        ring_cpus=[RA, RB], crypto_cpu=CC, slice_s=args.slice, serial=args.serial,
+        ring_cpus=[RA, RB], crypto_cpu=CC, affinity=AFF, cloud=args.cloud,
+        cpu_mhz=sh("grep -m1 'cpu MHz' /proc/cpuinfo | cut -d: -f2").strip(),
+        model_id=sh("grep -m1 -E '^model\\s' /proc/cpuinfo | cut -d: -f2").strip(), slice_s=args.slice, serial=args.serial,
         bins=EDGES,
         bins_note="exact per-round-trip TSC histogram, converted with the batch's measured ns/tick",
         elf={k: elf_info(os.path.join(OUT, k)) for k in ("live_ring", "live_crypto", "ring_live_c")},
@@ -356,13 +387,18 @@ class H(BaseHTTPRequestHandler):
         if self.path == "/events":
             q = queue.Queue(maxsize=2000)
             with lock:
+                if len(SUBS) >= args.max_viewers:
+                    return self._send(503, json.dumps({"error": "viewer limit reached, try again soon"}))
                 SUBS.add(q)
+                sid = secrets.token_hex(16); ORDER.append(sid); SUBQ[sid] = q
             viewers.set()
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream"); self.send_header("Cache-Control", "no-store")
             self.send_header("Connection", "keep-alive"); self.end_headers()
             try:
-                self.wfile.write(b": hello\n\n"); self.wfile.flush()
+                hello = json.dumps(dict(type="hello", sid=sid))
+                self.wfile.write(b"data: " + hello.encode() + b"\n\n"); self.wfile.flush()
+                publish_driver()
                 while True:
                     try:
                         d = q.get(timeout=10)
@@ -375,12 +411,20 @@ class H(BaseHTTPRequestHandler):
             finally:
                 with lock:
                     SUBS.discard(q)
+                    if sid in ORDER:
+                        ORDER.remove(sid)
+                    SUBQ.pop(sid, None)
+                publish_driver()
             return
         self._send(404, "{}")
     def do_POST(self):
         if self.path.startswith("/api/focus"):
             n = int(self.headers.get("Content-Length") or 0)
-            body = json.loads(self.rfile.read(n) or b"{}")
+            body = json.loads(self.rfile.read(min(n, 4096)) or b"{}")
+            with lock:
+                driver = ORDER[0] if ORDER else None
+            if body.get("sid") != driver:
+                return self._send(403, json.dumps({"error": "only the driving tab can pin workloads"}))
             wid = body.get("id")
             if wid in WBY:
                 lane = WBY[wid]["lane"]
@@ -402,6 +446,7 @@ def main():
         threading.Thread(target=lane_loop, args=(lane,), daemon=True).start()
     srv = ThreadingHTTPServer((args.host, args.port), H)
     srv.daemon_threads = True
+    print(f"cpus={AFF} ring={RA},{RB} crypto={CC} serial={args.serial} avx2={HAVE_AVX2} cloud={args.cloud}", flush=True)
     print(f"lean-solana-client live demo: http://{args.host}:{args.port}/  (Ctrl-C to stop)", flush=True)
     signal.signal(signal.SIGTERM, lambda *a: (_kill_all(), os._exit(0)))
     try:

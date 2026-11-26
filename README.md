@@ -45,6 +45,8 @@ A dashboard that runs the **real lsc-compiled static binaries** next to C / open
 
 Pieces: `demo/prog/live_ring.lean` and `demo/prog/live_crypto.lean` (built by lsc into `out/live_ring` and `out/live_crypto`), `demo/c/ring_live.c` (the C reference, which uses the same protocol and output format), `demo/baselines.py` (openssl and libsodium), `demo/server.py` (Python stdlib only), and `demo/web/index.html` (no external assets). It binds to 127.0.0.1 only, uses no secrets, and pauses benchmarking while no browser is connected.
 
+**Cloud copy:** `demo/Dockerfile` (build context is the repo root) packages the same demo for Railway or any container host. It uses the prebuilt, byte-for-byte deterministic lsc ELFs in `demo/bin/` (checked against `SHA256SUMS`), builds the C reference ring with gcc, binds to `0.0.0.0:$PORT` and shows a shared-cloud-vCPU banner. Benchmarks run only while a browser is connected. All tabs watch the same stream, the first connected tab is the only one that can pin a workload, and viewers are capped (`DEMO_MAX_VIEWERS`, default 40). On small containers it picks CPUs from its affinity mask and runs the two lanes one after the other.
+
 ![Live demo](visuals/live-demo.png)
 *Live dashboard captured on the dev VM. Recording: [visuals/live-demo.mp4](visuals/live-demo.mp4) · [gif](visuals/live-demo.gif).*
 
