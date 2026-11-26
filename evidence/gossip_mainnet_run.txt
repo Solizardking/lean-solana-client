@@ -1,0 +1,12 @@
+entrypoint source: fallback constant (dns failed)
+gossip-client v1 cluster=mainnet-beta entrypoint=34.83.231.102:8001 bind-port=36060
+id=5bda037ecfcf0568084d9c4521c0e4de3d80e2540bb1784f034561b629638bf5
+t=5s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=2
+t=10s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=4
+t=15s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=6
+t=20s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=7
+t=25s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=9
+t=30s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=11
+t=35s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=12
+t=40s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=14
+SUMMARY nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=15

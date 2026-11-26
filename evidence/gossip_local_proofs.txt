@@ -1,0 +1,17 @@
+== vectors ==
+PASS ci-bytes
+PASS ci-decode
+PASS ci-verify
+PASS pull-layout
+PASS rfc8032
+PASS pong-hash
+== loopback ==
+LOOPBACK nodes=2 records=2 verified=2 bad=0 malformed=0 pkts=3 pongs=1 pulls=0
+LOOPBACK PASS
+== udp probe (raw syscall results) ==
+socket A fd=3
+bind A -> 0
+socket B fd=4
+bind B -> 0
+sendto A->B -> 18446744073709551615
+poll B -> 0

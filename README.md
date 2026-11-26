@@ -16,7 +16,7 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 | **P0.5** | Effect checker, register allocation, inlining, closures, Array/ByteArray, W^X ELF, IPC within ~1.1–1.3× of C latency (behind cached-index C on busy streaming) | ✅ done ([PHASE05.md](PHASE05.md)) |
 | **P1** | SHA-256 / SHA-512 / ed25519 on ByteArray, SIMD intrinsics, crypto benchmarks | ✅ done: correct, slower than tuned C ([PHASE1.md](PHASE1.md)) |
 | **P2** | QUIC + TLS 1.3 client (AES-128-GCM, X25519, HKDF, key update) and a TPU client: a Lean-signed transfer lands on a local agave TPU | ✅ done: RFC 9001 A.1–A.3 byte-exact; interop with aioquic, quinn and agave; ~7.8× behind quinn on throughput ([PHASE2.md](PHASE2.md)) |
-| P3 | Gossip, shreds, erasure coding | ⏳ pending |
+| **P3** | Gossip, shreds, erasure coding | ⏳ in progress: **gossip client v1 done** ([PHASE3-GOSSIP.md](PHASE3-GOSSIP.md)); shreds + erasure pending |
 | P4 | Replay, SVM, accounts DB | ⏳ pending |
 | P5 | Voting / consensus | ⏳ pending |
 
@@ -52,6 +52,30 @@ Pieces: `demo/prog/live_ring.lean` and `demo/prog/live_crypto.lean` (built by ls
 
 ![Live demo](visuals/live-demo.png)
 *Live dashboard captured on the dev VM. Recording: [visuals/live-demo.mp4](visuals/live-demo.mp4) · [gif](visuals/live-demo.gif).*
+
+## Gossip client (P3, first slice)
+
+```bash
+export PATH="$HOME/.elan/bin:$PATH"
+lake build                                                  # builds lsc itself
+./.lake/build/bin/lsc build out/gossip prog/pp_lib.lean prog/crypto/util.lean \
+  prog/crypto/sha2_compress.lean prog/crypto/sha2.lean prog/crypto/ed25519_gen.lean \
+  prog/crypto/ed25519.lean prog/gossip/strdata.lean prog/gossip/net.lean \
+  prog/gossip/wire.lean prog/gossip/gossip.lean
+./out/gossip loopback        # self-test: PASS = the whole stack works
+./out/gossip                 # devnet, 45 s   (flags: mainnet, dur=NN, ip=A.B.C.D)
+bash tests/run_gossip.sh     # vectors + probe + loopback
+```
+
+A Solana gossip spy node in pure Lean: ephemeral ed25519 identity, signed
+PullRequests, byte-exact bincode parsing of every common CrdsData variant,
+**every record's signature verified** with the repo's own ed25519, Ping →
+Pong, and a distinct-node census — over raw UDP syscalls, no new compiler
+intrinsics. Proven end-to-end on loopback (nodes=2, verified=2, bad=0) with
+hand-computed wire vectors; live-cluster runs from the dev sandbox sent 15
+signed pulls per cluster and received nothing back because the sandbox has
+no UDP return path — measured and documented in
+[PHASE3-GOSSIP.md](PHASE3-GOSSIP.md), not papered over.
 
 ## How it works
 
