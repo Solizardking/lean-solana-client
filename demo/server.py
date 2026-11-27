@@ -188,7 +188,7 @@ GOSSIP = dict(enabled=not args.no_gossip, status="disabled" if args.no_gossip el
               id=None, t_s=0, nodes=0, records=0, verified=0, bad=0, malformed=0,
               pkts=0, pongs=0, pulls=0, verified_per_s=0.0,
               cum_records=0, cum_verified=0, cum_bad=0, nodes_max=0,
-              started_at=None, restarts=0, last_line=None)
+              started_at=None, restarts=0, last_line=None, udp_probe=None)
 GOSSIP_OFF = dict(records=0, verified=0, bad=0)   # folded in on each restart
 _gossip_prev = {"wall": None, "verified": 0}
 GOSSIP_STATUS_RE = re.compile(
@@ -222,6 +222,27 @@ def resolve_entrypoint_ip(host):
     except Exception:
         pass
     return None
+
+def udp_dns_probe(host):
+    """Network-layer control experiment, independent of gossip semantics:
+    one raw DNS A query for the entrypoint host to 1.1.1.1:53 over UDP from
+    an ephemeral port, up to 5 s for any reply. Proves (or refutes) that
+    inbound UDP replies reach this host at all."""
+    qname = b"".join(bytes([len(p)]) + p.encode() for p in host.split(".")) + b"\x00"
+    pkt = struct.pack(">HHHHHH", 0x1EAF, 0x0100, 1, 0, 0, 0) + qname + struct.pack(">HH", 1, 1)
+    t0 = time.time()
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.settimeout(5)
+        s.sendto(pkt, ("1.1.1.1", 53))
+        data, _ = s.recvfrom(2048)
+        s.close()
+        return dict(reply=True, bytes=len(data), ms=round((time.time() - t0) * 1000),
+                    at=time.strftime("%H:%M:%S UTC", time.gmtime()))
+    except Exception as e:
+        return dict(reply=False, error=type(e).__name__,
+                    ms=round((time.time() - t0) * 1000),
+                    at=time.strftime("%H:%M:%S UTC", time.gmtime()))
 
 def _gossip_parse(line):
     m = GOSSIP_HEADER_RE.search(line)
@@ -266,6 +287,7 @@ def gossip_supervisor():
         return
     backoff = 5
     while True:
+        _gossip_set(udp_probe=udp_dns_probe(ENTRYPOINT_HOST[args.gossip_cluster]))
         ip = resolve_entrypoint_ip(ENTRYPOINT_HOST[args.gossip_cluster])
         argv = [GOSSIP_BIN]
         if args.gossip_cluster == "mainnet":

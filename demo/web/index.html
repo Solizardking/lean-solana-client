@@ -266,14 +266,14 @@ function renderGossip(){
   $('t_gossip_sub').innerHTML=`at <b>${fmt(g.verified_per_s,1)}</b> verified/s · <b>${g.nodes}</b> nodes seen · bad <b style="color:${g.cum_bad?'var(--bad)':'var(--ok)'}">${g.cum_bad}</b>`;
   $('gossipnow').innerHTML=`<span style="color:var(--ok)">● LIVE</span> · cluster <b>${g.cluster}</b> · entrypoint <span class="mono">${g.entrypoint||'—'}</span> · run t=${g.t_s}s · session uptime counts every verified signature — no sampling shortcuts`;
  }else if(g.status==='no-inbound'){
-  $('gossipnow').innerHTML=`<span style="color:var(--warn)">● NO INBOUND UDP ON THIS HOST</span> · the client has sent <b>${g.pulls}</b> signed PullRequests to the ${g.cluster} entrypoint and received <b>0 packets</b> back — this host's network drops inbound UDP, the same wall the dev sandbox hit (PHASE3-GOSSIP.md). The counters stay at zero rather than being simulated. A UDP-capable host is the only missing piece.`;
+  $('gossipnow').innerHTML=`<span style="color:var(--warn)">● NO INBOUND UDP ON THIS HOST</span> · the client has sent <b>${g.pulls}</b> signed PullRequests to the ${g.cluster} entrypoint and received <b>0 packets</b> back${g.udp_probe?` — and the control probe agrees: a plain DNS query to 1.1.1.1:53 over UDP also got ${g.udp_probe.reply?'a reply (so UDP works; the silence is gossip-specific)':'no reply'}, so this host's network drops inbound UDP, the same wall the dev sandbox hit (PHASE3-GOSSIP.md)`:''}. The counters stay at zero rather than being simulated. A UDP-capable host is the only missing piece.`;
   $('t_gossip_sub').textContent='no inbound UDP on this host — see the firehose section';
  }else if(g.status==='missing'||g.status==='disabled'){
   $('gossipnow').innerHTML=`gossip client is not running on this host (status: ${g.status}). Run <span class="mono">./demo/run.sh</span> where <span class="mono">out/gossip</span> is built to see it locally.`;
  }else{
   $('gossipnow').innerHTML=`gossip client ${g.status}… · cluster <b>${g.cluster}</b>${g.entrypoint?` · entrypoint <span class="mono">${g.entrypoint}</span>`:''}`;
  }
- $('gossipchips').innerHTML=[['records',g.cum_records],['bad',g.cum_bad],['malformed',g.malformed],['packets in',g.pkts],['pulls sent',g.pulls],['pongs sent',g.pongs],['restarts',g.restarts]].map(([k,v])=>chips(k,v==null?'—':Number(v).toLocaleString())).join('')+`<span class="tot">entrypoint source: ${g.entrypoint_source||'—'}</span>`;
+ $('gossipchips').innerHTML=[['records',g.cum_records],['bad',g.cum_bad],['malformed',g.malformed],['packets in',g.pkts],['pulls sent',g.pulls],['pongs sent',g.pongs],['restarts',g.restarts]].map(([k,v])=>chips(k,v==null?'—':Number(v).toLocaleString())).join('')+`<span class="tot">entrypoint source: ${g.entrypoint_source||'—'}${g.udp_probe?` · udp dns probe (1.1.1.1:53): ${g.udp_probe.reply?`reply ${g.udp_probe.bytes} B in ${g.udp_probe.ms} ms`:`no reply in 5 s`} @ ${g.udp_probe.at}`:''}</span>`;
  if(g.last_line)$('gossipline').textContent='last status line: '+g.last_line;
 }
 function renderChecks(){if(!META)return;const e=META.elf||{},ids=Object.keys(ST);
