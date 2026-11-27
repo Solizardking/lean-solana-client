@@ -43,8 +43,8 @@ A dashboard that runs the **real lsc-compiled static binaries** next to C / open
 
 - **Ping-pong round trip** (busy-poll / futex / hybrid): live round-trips/s, exact p50/p99/p99.9 from a per-round-trip TSC histogram, and an animated latency histogram, lsc vs gcc -O2 C.
 - **Streaming one-way** ns/msg for all three wait modes, checksum verified every batch.
-- **P1 crypto**: SHA-256 (scalar and AVX2 8-way), SHA-512, ed25519 verify/sign versus openssl (hashlib, pyca/cryptography) and libsodium (PyNaCl). Digests are checked against hashlib and signatures against libsodium on every batch.
-- Labels the machine and session (CPU, vCPUs, virtualisation, kernel, repo commit, ELF facts) and lists the caveats: the orange C ring rows have **no cached head/tail indices** (like the Phase-0 baseline) and the yellow "C + cached idx" rows add the same trick lsc uses. On crypto, lsc still **trails openssl/libsodium**: there's no SHA-NI path yet, and ed25519 uses plain 5×51 limbs.
+- **P1 crypto**: SHA-256 (scalar, AVX2 8-way, and a SHA-NI path selected by runtime CPUID dispatch), SHA-512, ed25519 verify/sign versus openssl (hashlib, pyca/cryptography) and libsodium (PyNaCl). Digests are checked against hashlib and signatures against libsodium on every batch.
+- Labels the machine and session (CPU, vCPUs, virtualisation, kernel, repo commit, ELF facts) and lists the caveats: the orange C ring rows have **no cached head/tail indices** (like the Phase-0 baseline) and the yellow "C + cached idx" rows add the same trick lsc uses. On crypto, lsc still **trails openssl/libsodium** overall, but the gap narrowed on Nov 27: SHA-256 has a SHA-NI path (runtime-dispatched, scalar fallback), ed25519 field multiplication has an AVX-512-IFMA path, and AES-GCM has a VAES two-block path. The demo page shows the SIMD feature set probed from the real lsc binary at runtime (CPUID + XCR0), not hardcoded text.
 
 Pieces: `demo/prog/live_ring.lean` and `demo/prog/live_crypto.lean` (built by lsc into `out/live_ring` and `out/live_crypto`), `demo/c/ring_live.c` (the C reference, which uses the same protocol and output format), `demo/baselines.py` (openssl and libsodium), `demo/server.py` (Python stdlib only), and `demo/web/index.html` (no external assets). It binds to 127.0.0.1 only, uses no secrets, and pauses benchmarking while no browser is connected.
 
@@ -61,7 +61,7 @@ The cloud demo also runs the **gossip client live against mainnet** (a third lan
 export PATH="$HOME/.elan/bin:$PATH"
 lake build                                                  # builds lsc itself
 ./.lake/build/bin/lsc build out/gossip prog/pp_lib.lean prog/crypto/util.lean \
-  prog/crypto/sha2_compress.lean prog/crypto/sha2.lean prog/crypto/ed25519_gen.lean \
+  prog/crypto/sha2_compress.lean prog/crypto/sha256ni.lean prog/crypto/sha2.lean prog/crypto/ed25519_gen.lean \
   prog/crypto/ed25519.lean prog/gossip/strdata.lean prog/gossip/net.lean \
   prog/gossip/wire.lean prog/gossip/gossip.lean
 ./out/gossip loopback        # self-test: PASS = the whole stack works
@@ -160,7 +160,9 @@ Correctness:
 - **SHA-2:** the FIPS 180-4 vectors (including the empty input, `"abc"` and 1M `'a'`) and every length 0..300 match hashlib.
 - **ed25519:** all RFC 8032 §7.1 vectors pass (keygen, sign, verify); tampered R, S and message are rejected, as is S + L malleability, and 200 random cross-checks against libsodium pass.
 
-Speed is the open gap: no SHA-NI yet, and no precomputed tables for signing. Details and the constant-time notes are in [PHASE1.md](PHASE1.md).
+Speed is still the open gap, but smaller: SHA-NI landed Nov 27 (≈5.8× the scalar path in same-session interleaved runs), signing still uses no precomputed tables. Details and the constant-time notes are in [PHASE1.md](PHASE1.md).
+
+**SIMD upgrade (Nov 27, 2026, AMD EPYC 9D25 build VM — a shared, heavily contended host that day; openssl's own SHA-256 read ≈44% of its quiet-session number, so treat absolutes as depressed and trust the interleaved ratios).** Runtime CPUID detection (`Cpu` in `rt/Intrinsics.lean`: CPUID leaves 1/7 + XCR0 OS-support gating) drives per-algorithm dispatch; every path keeps a working fallback and is forced-path tested. SHA-256: scalar ≈28 MB/s → **SHA-NI ≈163 MB/s** (openssl same session ≈825 MB/s). ed25519: the AVX-512-IFMA `fmul` is limb-exact against the scalar multiply (4,000 random muls + 2,000 squares) and passes the full RFC 8032 / libsodium suites on the dispatched path; measured single-op verify ≈1,230/s vs ≈1,420/s for the scalar-forced build in interleaved runs — parity-to-slightly-behind for single operations, because one `fmul` doesn't amortise the vector setup under lsc's token-threaded memory model; the payoff is expected from batched verification (follow-up). libsodium same session: ≈12.0k verify/s, ≈37.0k sign/s. AES-128-GCM (1,200 B packets): VAES path ≈207 MB/s vs ≈178 MB/s with dispatch forced off (GHASH stays 128-bit serial and dominates); openssl ≈2,670 MB/s. SHA-512 stays scalar — Zen 5 has no SHA-512 ISA extension. Raw transcripts: `evidence/simd/`.
 
 ### Phase 2: QUIC + TLS 1.3 (pure Lean, compiled by lsc; loopback)
 
@@ -181,7 +183,7 @@ Effectful intrinsics take and return a `UInt64` sequencing token, and the effect
 
 `syscall6` (sockets, poll, getrandom and clock are plain syscalls, `prog/net/sys.lean`) · `load8/16/32/64` · `store8/16/32/64` · `xadd64` · `xchg64` · `cas64` · `mfence` · `pause` · `rdtsc` · `futexWait` · `futexWake` · `writeStr` · `bytesPtr` · `bytesAlloc`.
 
-**SIMD** (AVX2/SSE, VEX-encoded by lsc, with explicit vector registers v0–v15 as token-threaded machine state): `vload`/`vstore` (256-bit), `vload128`/`vstore128`, `vbcast32`, `vadd32`, `vadd64`, `vadd32m`, `vxor`, `vand`, `vor`, `vandn`, `vshufb`, `vsrl32`, `vsll32`, `vsrl64`, `vsll64`. **AES-NI / PCLMUL** (VEX.128): `vaesenc`, `vaesenclast`, `vaesencm`, `vaesenclastm` (round key from memory), `vxor128m`, `vclmul` (imm literal).
+**SIMD** (AVX2/SSE, VEX-encoded by lsc, with explicit vector registers v0–v15 as token-threaded machine state): `vload`/`vstore` (256-bit), `vload128`/`vstore128`, `vbcast32`, `vadd32`, `vadd64`, `vadd32m`, `vxor`, `vand`, `vor`, `vandn`, `vshufb`, `vsrl32`, `vsll32`, `vsrl64`, `vsll64`. **AES-NI / PCLMUL** (VEX.128): `vaesenc`, `vaesenclast`, `vaesencm`, `vaesenclastm` (round key from memory), `vxor128m`, `vclmul` (imm literal). **SHA-NI** (legacy-encoded, REX-extended for xmm8–15): `sha256rnds2`, `sha256rnds2m`, `sha256msg1`, `sha256msg2`, `sha256msg2m`, plus the xmm widening helpers `vadd32x`, `vadd32xm`, `vshufbx`, `vsrl32x`, `vsll32x`, `vshufd`, `vpalignr`, `vunpacklo64`, `vunpackhi64`. **AVX-512** (EVEX-encoded, zmm0–31): `vload512`, `vstore512`, `vbcast32z`, `vbcast64z`, `vadd32z`, `vadd64z`, `vsub64z`, `vxorz`, `vandz`, `vorz`, `vandnz`, `vshufbz`, `vpermq`, `vsrl32z`, `vsll32z`, `vsrl64z`, `vsll64z`, `vmadd52lo`, `vmadd52hi`, `vaesencz`, `vaesenclastz`, `vclmulz`; VAES/VPCLMULQDQ also in VEX-256 form (`vaesenc256`, `vaesenclast256`, `*256m`, `vclmul256`). **CPUID**: `cpuidA/B/C/D`, `xgetbv`, and the `Cpu` feature cache (AVX-512F/BW/DQ/VL, IFMA, VBMI/2, VNNI, BF16, SHA-NI, VAES, VPCLMULQDQ, AVX2, AES-NI — gated on XCR0 OS support) that the crypto dispatch branches on.
 
 **Pure** (single instructions): `after` (token join), `afterBytes`, `globals` (the bss base), `bswap32/64`, `rotr32/64`, `mulHi` (high 64 bits of the 128-bit product), `strData`, `strLen`.
 
@@ -193,7 +195,7 @@ Effectful intrinsics take and return a `UInt64` sequencing token, and the effect
 
 ## Limits (honest)
 
-- Memory is a 16 GiB `MAP_NORESERVE` bump arena with no free. Each array update allocates a 48 B version handle (~45 ns/op), and an ed25519 verify allocates about 394 KB, so crypto loops rewind the arena per operation (`CU.arenaMark`/`arenaReset`).
+- Memory is a 16 GiB `MAP_NORESERVE` bump arena with no free. Each array update allocates a 48 B version handle (~45 ns/op), and an ed25519 verify allocates about 614 KB (up from 394 KB on Nov 27: the token-threaded field ops return value+token pairs), so crypto loops rewind the arena per operation (`CU.arenaMark`/`arenaReset`).
 - The crypto runs 4–23× slower than openssl/libsodium. Its constant-time behaviour is by construction only, not audited.
 - `Nat` overflow past 2^62 traps instead of promoting to a bignum.
 - The crypto is unaudited and not for real keys (see [SECURITY.md](SECURITY.md)).
@@ -232,7 +234,7 @@ file out/pingpong   # ELF 64-bit LSB executable, statically linked
 | `Lsc/Elf.lean` | static ELF writer (R-X text, RW bss) |
 | `rt/` | intrinsic declarations and the Lean runtime (allocator, arrays, start) |
 | `prog/` | ring library, ping-pong, stream, and micro-benchmarks |
-| `prog/crypto/` | SHA-2, AVX2 8-way SHA-256, ed25519 (+ strict verify), X25519, AES-128-GCM, HMAC/HKDF (`*_gen.lean` are generated by `scripts/gen_*.py`), benchmarks |
+| `prog/crypto/` | SHA-2 (+ SHA-NI SHA-256), AVX2 8-way SHA-256, ed25519 (+ strict verify, AVX-512-IFMA multiply), X25519, AES-128-GCM (VAES wide CTR), HMAC/HKDF (`*_gen.lean` are generated by `scripts/gen_*.py`), benchmarks |
 | `prog/net/` | raw Linux UDP/poll/getrandom/clock syscalls |
 | `prog/quic/` | QUIC v1 packet protection (`proto.lean`), the QUIC + TLS 1.3 client (`client.lean`), the generated client-cert DER, the `lsc-quic` driver |
 | `prog/solana/` | legacy transfer transaction builder and the `lsc-tpu` driver |
@@ -243,7 +245,7 @@ file out/pingpong   # ELF 64-bit LSB executable, statically linked
 
 ## Roadmap
 
-1. **P1.5, crypto speed:** SHA-NI intrinsics, 4-way AVX2 SHA-512, fixed-base tables for signing, a mulx/adx field, batch verify, and dudect-style timing tests.
+1. **P1.5, crypto speed:** ~~SHA-NI intrinsics~~ (landed Nov 27, with AVX-512-IFMA ed25519 and VAES GCM), 4-way AVX2 SHA-512, fixed-base tables for signing, a mulx/adx field, batch verify (where the IFMA path should pay off), widening sha256x8 to AVX-512, and dudect-style timing tests.
 2. Memory: uniqueness/region policy, then RC, so linear updates stop allocating.
 3. **P2.5:** QUIC speed (sendmmsg/GSO, aggregated GHASH, VAES/AVX2), pacing and time-threshold loss, multiple connections and streams, a test against a remote testnet TPU (only with explicit approval), RC so a long-running sender stops leaking ~1.5 MB per handshake.
 4. **P3–P5:** gossip, shreds and erasure coding, replay/SVM/accounts DB, voting. This is the real test of “easy”.

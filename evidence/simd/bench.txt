@@ -1,0 +1,65 @@
+Benchmarks — 2026-11-27, AMD EPYC 9D25, taskset-pinned, SHARED VM under contention from parallel sessions (openssl sha256 read 825 MB/s vs 1870 MB/s on the quiet Nov-26 session — treat absolutes as depressed; ratios measured interleaved are the signal)
+
+== lsc bench_sha_modes (EPYC 9D25, pinned cpu2) ==
+sha256 scalar MB/s=25.1
+sha256 SHA-NI MB/s=162.6
+sha256 scalar MB/s=34.9
+sha256 SHA-NI MB/s=136.5
+sha256 scalar MB/s=27.7
+sha256 SHA-NI MB/s=209.6
+== lsc bench_ed IFMA ==
+ed25519 verify/s=750 sign/s=627 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+ed25519 verify/s=1074 sign/s=969 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+ed25519 verify/s=1090 sign/s=787 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+== lsc bench_ed scalar-forced ==
+ed25519 verify/s=997 sign/s=1135 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+ed25519 verify/s=1312 sign/s=956 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+ed25519 verify/s=1036 sign/s=1214 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+== libsodium C bench ==
+libsodium ed25519 verify/s=9657 sign/s=36992 verified_ok=2000
+libsodium ed25519 verify/s=11973 sign/s=37107 verified_ok=2000
+libsodium ed25519 verify/s=12686 sign/s=36854 verified_ok=2000
+== lsc bench_p2 VAES ==
+aes128gcm_seal_1200B_MBps=207
+x25519_ops_per_s=1580
+hkdf_expand_label_per_s=477487
+aes128gcm_seal_1200B_MBps=221
+x25519_ops_per_s=1782
+hkdf_expand_label_per_s=485443
+aes128gcm_seal_1200B_MBps=201
+x25519_ops_per_s=1418
+hkdf_expand_label_per_s=322562
+== lsc bench_p2 AES-NI-fallback-forced ==
+aes128gcm_seal_1200B_MBps=178
+x25519_ops_per_s=1241
+hkdf_expand_label_per_s=273995
+aes128gcm_seal_1200B_MBps=136
+x25519_ops_per_s=1649
+hkdf_expand_label_per_s=452110
+aes128gcm_seal_1200B_MBps=189
+x25519_ops_per_s=1475
+hkdf_expand_label_per_s=332726
+
+== interleaved ed A/B (I=IFMA S=scalar) ==
+I: ed25519 verify/s=966 sign/s=868 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+S: ed25519 verify/s=1348 sign/s=1106 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+I: ed25519 verify/s=706 sign/s=667 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+S: ed25519 verify/s=1168 sign/s=817 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+I: ed25519 verify/s=667 sign/s=863 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+S: ed25519 verify/s=997 sign/s=1053 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+I: ed25519 verify/s=683 sign/s=601 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+S: ed25519 verify/s=936 sign/s=842 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+== openssl baselines ==
+sha256          824926.24k
+AES-128-GCM    2670450.00k
+ 253 bits ecdh (X25519)   0.0001s  13229.3
+
+== ed A/B after fmulV window/mask optimization (interleaved) ==
+I: ed25519 verify/s=1092 sign/s=1012 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+S: ed25519 verify/s=1464 sign/s=1189 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+I: ed25519 verify/s=1240 sign/s=1164 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+S: ed25519 verify/s=1408 sign/s=1187 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+I: ed25519 verify/s=1326 sign/s=1049 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+S: ed25519 verify/s=1372 sign/s=1137 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+I: ed25519 verify/s=1219 sign/s=1006 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+S: ed25519 verify/s=1430 sign/s=1253 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208

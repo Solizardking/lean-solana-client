@@ -98,3 +98,10 @@ python3 scripts/bench_p2.py && python3 scripts/visuals/p2_quic.py
   No code was copied (our compiler, frontend and code style differ). It has no QUIC/TLS/TPU; see the gap table in the README.
 - The client certificate layout follows agave's `solana-tls-utils` (`new_dummy_x509_certificate`, Apache-2.0). The DER bytes were re-encoded; no agave code is included.
 - RFC 9000/9001/9002/8446/7748/5869/4231, NIST SP 800-38D and FIPS 197 were used for vectors and algorithms.
+
+**Nov 27, 2026 note:** AES-GCM gained a VAES two-block CTR path with runtime
+CPUID dispatch (GHASH unchanged, still 128-bit serial). On the contended EPYC 9D25
+build VM it measured 207 MB/s vs 178 MB/s with dispatch forced off (1,200 B
+packets, interleaved medians; openssl read 2,670 MB/s in the same conditions vs
+5,778 MB/s in the quiet session above). See PHASE1.md's SIMD section and
+`evidence/simd/`.

@@ -1,0 +1,49 @@
+SIMD upgrade evidence — 2026-11-27, AMD EPYC 9D25 (this build VM), shared/contended host
+CPU flags: avx512f/bw/dq/vl/ifma/vbmi/vbmi2/vnni/bf16 sha_ni vaes vpclmulqdq avx2 aes (no sha512 flag)
+
+== tests/run_simd.sh ==
+(see suites below)
+
+== tests/run_sha.sh ==
+PASS sha FIPS vectors default (16/16, incl. forced scalar + forced SHA-NI)
+PASS sha FIPS vectors --no-ra (16/16, incl. forced scalar + forced SHA-NI)
+PASS sha FIPS vectors --no-inline (16/16, incl. forced scalar + forced SHA-NI)
+PASS sha256+sha512 lengths 0..300 vs hashlib (602/602)
+PASS sha256 AVX2 8-way default (88/88)
+PASS sha256 AVX2 8-way --no-ra (88/88)
+
+== tests/run_ed25519.sh (final code) ==
+PASS ed25519 RFC 8032 7.1 default (5/5)
+PASS ed25519 RFC 8032 7.1 --no-ra (5/5)
+PASS ed25519 RFC 8032 7.1 --no-inline (5/5)
+PASS ed25519 random vs libsodium (200/200)
+PASS ed25519 rejects S+L malleated signatures (20/20)
+PASS fmulV (AVX-512-IFMA) == fmulSc (4000 mul + 2000 sq, limb-exact)
+PASS ed25519 verifyStrict: small-order A/R rejected, 20 honest sigs accepted (26/26)
+
+== tests/run_p2_crypto.sh ==
+PASS aes128-gcm nist default (5/5 seal+open+tamper)
+PASS aes128-gcm random default (75/75 seal+open+tamper)
+PASS hmac/hkdf/x25519 default (150/150 lines)
+PASS aes128-gcm nist --no-ra (5/5 seal+open+tamper)
+PASS aes128-gcm random --no-ra (75/75 seal+open+tamper)
+PASS hmac/hkdf/x25519 --no-ra (150/150 lines)
+PASS aes128-gcm nist --no-inline (5/5 seal+open+tamper)
+PASS aes128-gcm random --no-inline (75/75 seal+open+tamper)
+PASS hmac/hkdf/x25519 --no-inline (150/150 lines)
+
+== tests/run_quic.sh ==
+PASS RFC 9001 A.1-A.3 default (16/16 lines)
+PASS RFC 9001 A.1-A.3 --no-ra (16/16 lines)
+PASS RFC 9001 A.1-A.3 --no-inline (16/16 lines)
+
+== tests/run_gossip.sh (final code) ==
+PASS ci-bytes
+PASS ci-decode
+PASS ci-verify
+PASS pull-layout
+PASS rfc8032
+PASS pong-hash
+PASS gossip vectors (6/6)
+LOOPBACK PASS
+PASS gossip loopback
