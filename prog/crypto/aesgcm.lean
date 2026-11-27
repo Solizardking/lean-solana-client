@@ -132,8 +132,40 @@ partial def xorBytes (dst src ks n w : UInt64) : UInt64 :=
     let b := load8 ks a
     xorBytes (dst + 1) (src + 1) (ks + 1) (n - 1) (store8 dst (a ^^^ b) b)
 
-/-- CTR mode from counter value `c` (J0 prefix already in ctx+208..220) -/
-partial def ctr (ctx src dst n c w : UInt64) : UInt64 :=
+-- ── VAES-256 CTR (2 blocks per AES op) ─────────────────────────────────────
+/-- broadcast round-key table (11 × 32 B) in globals scratch; rebuilt from the active ctx
+    on every wide CTR call so it always matches the key in `ctx`. -/
+def rkTableAddr (w : UInt64) : UInt64 := globals w + 17408
+
+partial def rkTableLoop (ctx tbl i w : UInt64) : UInt64 :=
+  if i == 11 then w else
+    let w := CU.copy (tbl + 32 * i) (ctx + 16 * i) 16 w
+    let w := CU.copy (tbl + 32 * i + 16) (ctx + 16 * i) 16 w
+    rkTableLoop ctx tbl (i + 1) w
+
+def rkTable (ctx w : UInt64) : UInt64 := rkTableLoop ctx (rkTableAddr w) 0 w
+
+/-- two AES-128 blocks at once (VAES ymm): 32 bytes of counter blocks at `src` → `dst`.
+    Round keys come from the broadcast table (each 16-byte key duplicated in both lanes). -/
+def block2 (ctx src dst w : UInt64) : UInt64 :=
+  let tbl := rkTableAddr w
+  let w := vload 0 src w
+  let w := vload 1 tbl w
+  let w := vxor 0 0 1 w
+  let w := vaesenc256m 0 0 (tbl + 32) w
+  let w := vaesenc256m 0 0 (tbl + 64) w
+  let w := vaesenc256m 0 0 (tbl + 96) w
+  let w := vaesenc256m 0 0 (tbl + 128) w
+  let w := vaesenc256m 0 0 (tbl + 160) w
+  let w := vaesenc256m 0 0 (tbl + 192) w
+  let w := vaesenc256m 0 0 (tbl + 224) w
+  let w := vaesenc256m 0 0 (tbl + 256) w
+  let w := vaesenc256m 0 0 (tbl + 288) w
+  let w := vaesenclast256m 0 0 (tbl + 320) w
+  vstore 0 dst w
+
+/-- the original one-block CTR loop -/
+partial def ctrSlow (ctx src dst n c w : UInt64) : UInt64 :=
   if n == 0 then w else
     let w := store32 (ctx + 220) (bswap32 c.toUInt32).toUInt64 w
     let ks := ctx + 224
@@ -145,8 +177,39 @@ partial def ctr (ctx src dst n c w : UInt64) : UInt64 :=
       let k1 := load64 (ks + 8) k0
       let w := store64 dst (a ^^^ k0) k1
       let w := store64 (dst + 8) (b ^^^ k1) w
-      ctr ctx (src + 16) (dst + 16) (n - 16) (c + 1) w
+      ctrSlow ctx (src + 16) (dst + 16) (n - 16) (c + 1) w
     else xorBytes dst src ks n w
+
+/-- wide CTR: 32 bytes per iteration via block2; tail (< 32 B) falls back to `ctrSlow`. -/
+partial def ctrVaes (ctx src dst n c w : UInt64) : UInt64 :=
+  if n < 32 then ctrSlow ctx src dst n c w else
+    let cb := globals w + 17760
+    let ks := globals w + 17792
+    let w := CU.copy cb (ctx + 208) 16 w
+    let w := CU.copy (cb + 16) (ctx + 208) 16 w
+    let w := store32 (cb + 12) (bswap32 c.toUInt32).toUInt64 w
+    let w := store32 (cb + 28) (bswap32 (c + 1).toUInt32).toUInt64 w
+    let w := block2 ctx cb ks w
+    let a0 := load64 src w
+    let a1 := load64 (src + 8) a0
+    let a2 := load64 (src + 16) a1
+    let a3 := load64 (src + 24) a2
+    let k0 := load64 ks a3
+    let k1 := load64 (ks + 8) k0
+    let k2 := load64 (ks + 16) k1
+    let k3 := load64 (ks + 24) k2
+    let w := store64 dst (a0 ^^^ k0) k3
+    let w := store64 (dst + 8) (a1 ^^^ k1) w
+    let w := store64 (dst + 16) (a2 ^^^ k2) w
+    let w := store64 (dst + 24) (a3 ^^^ k3) w
+    ctrVaes ctx (src + 32) (dst + 32) (n - 32) (c + 2) w
+
+/-- CTR mode from counter value `c` (J0 prefix already in ctx+208..220).
+    Dispatches to the VAES-256 two-block path when the CPU offers VAES and at least
+    32 bytes remain; GHASH stays on the 128-bit serial path (see PHASE2 notes). -/
+partial def ctr (ctx src dst n c w : UInt64) : UInt64 :=
+  if n >= 32 && Cpu.hasVaes w == 1 then ctrVaes ctx src dst n c (rkTable ctx w)
+  else ctrSlow ctx src dst n c w
 
 /-- J0 := iv || 1, E(K, J0) → ctx+336, X := 0 -/
 def gcmStart (ctx iv w : UInt64) : UInt64 :=
