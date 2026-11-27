@@ -529,6 +529,7 @@ def og_png(host):
     with lock:
         st = {k: dict(v) for k, v in STATE.items()}
     cpu = (META["cpu"] or "").strip() or META["host"]
+    cpu = cpu.replace(" 96-Core Processor", "").replace(" 128-Core Processor", "")
     date = time.strftime("%Y-%m-%d")
     if g.get("cum_verified", 0) > 0:
         headline = f"{g['cum_verified']:,}"
@@ -545,6 +546,14 @@ def og_png(host):
             lines = [(f"libsodium {so['rate']:,.0f}/s in the same session" if so.get("rate")
                       else "openssl + libsodium baselines live in the same session"),
                      "futex IPC vs C - SHA-256/512 - mainnet gossip client",
+                     f"{cpu} - commit {META['commit']} - {date}"]
+        elif g.get("pulls", 0) > 0:
+            headline = f"{g['pulls']:,}"
+            label = "signed pull requests sent to mainnet"
+            probe = g.get("udp_probe") or {}
+            lines = ["0 packets back - the entrypoint reachability gate",
+                     (f"udp control probe: reply {probe['bytes']} B in {probe['ms']} ms - network fine"
+                      if probe.get("reply") else "gossip client running - see the live page for status"),
                      f"{cpu} - commit {META['commit']} - {date}"]
         else:
             headline = "LIVE"
