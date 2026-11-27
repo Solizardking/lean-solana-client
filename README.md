@@ -205,6 +205,9 @@ Effectful intrinsics take and return a `UInt64` sequencing token, and the effect
 ```sh
 # Lean v4.36.0 via elan (see lean-toolchain), Linux x86-64
 lake build
+./bench.sh   # one command: builds, runs the vector suites, benchmarks vs same-machine
+             # openssl/libsodium/gcc baselines, prints ONE paste-ready table (losses included);
+             # raw output in evidence/bench-<date>.txt. Expect ~10–25 min on a small VM.
 ./tests/run_effects.sh && ./tests/run_closures.sh && ./tests/run_arrays.sh
 ./tests/run_sha.sh && ./tests/run_ed25519.sh        # needs python3 (+ PyNaCl) as a test oracle
 ./tests/run_p2_crypto.sh && ./tests/run_quic.sh     # P2 crypto + RFC 9001 Appendix A (pyca/cryptography oracle)
