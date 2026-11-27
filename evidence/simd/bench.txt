@@ -63,3 +63,17 @@ I: ed25519 verify/s=1326 sign/s=1049 verified_ok=2000 arena_bytes_per_verify=614
 S: ed25519 verify/s=1372 sign/s=1137 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
 I: ed25519 verify/s=1219 sign/s=1006 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
 S: ed25519 verify/s=1430 sign/s=1253 verified_ok=2000 arena_bytes_per_verify=614464 per_sign=744208
+
+== LIVE demo host (Railway, AMD EPYC 9655P, 2 shared vCPUs) — 2026-11-27 ==
+From https://lean.clawdcompute.us/api/meta after the e0ca2cf deploy:
+  simd_mask=65535, simd="AES-NI + PCLMULQDQ + AVX + AVX2 + SHA-NI + AVX512F +
+  AVX512DQ + AVX512-IFMA + AVX512BW + AVX512VL + VAES + VPCLMULQDQ +
+  AVX512VBMI + AVX512VBMI2 + AVX512VNNI + AVX512BF16", commit=e0ca2cf
+Streamed batch rows (SSE /events, digest prefix bf63d8a95fcc2e64 ==
+hashlib.sha256(0x5a * 1 MiB) for the lsc/lscni/openssl rows):
+  sha256-lscni (SHA-NI)   ~590-620 MB/s typical (batches 361-658)
+  sha256-lscx8 (AVX2 x8)  ~450-475 MB/s
+  sha256-lsc (scalar)     ~103-115 MB/s
+  sha256-openssl          ~1,700-2,100 MB/s
+=> on the demo host: SHA-NI ~5.4x the scalar row, ~1.35x the AVX2 x8 row;
+   openssl still ~3.2x ahead of the lsc SHA-NI row.

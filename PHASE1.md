@@ -157,3 +157,9 @@ is the foundation for batched verification — the gossip workload it was built
 for — which remains the follow-up that should make it pay. SHA-512 stays scalar
 (Zen 5 exposes no SHA-512 extension), and sha256x8 stays AVX2 (an AVX-512 x16
 widening did not fall out naturally; follow-up).
+
+**Live-host check (Nov 27):** after the Railway auto-deploy of `e0ca2cf`,
+lean.clawdcompute.us (EPYC 9655P) reports the full 16-feature SIMD line from the
+binary probe, and its streamed rows read: SHA-NI ≈590–620 MB/s, AVX2 x8
+≈450–475 MB/s, scalar ≈103–115 MB/s, openssl ≈1,700–2,100 MB/s (digests verified
+against hashlib) — SHA-NI ≈5.4× scalar on the host that matters.
