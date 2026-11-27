@@ -16,7 +16,7 @@ python3 scripts/gen_ed25519.py >/dev/null 2>&1 || true
 echo "[lsc] out/live_ring"
 $L build out/live_ring prog/pp_lib.lean demo/prog/live_io.lean demo/prog/live_ring.lean >/dev/null
 echo "[lsc] out/live_crypto"
-$L build out/live_crypto prog/pp_lib.lean $CR/util.lean $CR/sha2_compress.lean $CR/sha2.lean \
+$L build out/live_crypto prog/pp_lib.lean $CR/util.lean $CR/sha2_compress.lean $CR/sha256ni.lean $CR/sha2.lean \
   $CR/sha256x8_gen.lean $CR/sha256x8.lean $CR/ed25519_gen.lean $CR/ed25519.lean \
   demo/prog/live_io.lean demo/prog/live_crypto.lean 2>&1 | grep -E "^lsc:|error" || true
 [ -x out/live_crypto ] || { echo "live_crypto build failed"; exit 1; }

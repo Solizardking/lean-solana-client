@@ -2,11 +2,14 @@
     stdin: 8 u64 config words, then (kinds 3/4) one ed25519 record at offset 64:
       u64 msglen | seed[32] | pk[32] | sig[64] | msg   (same layout as tests/crypto/ed_vectors.lean)
     config: kind len reps n_batches cpu
-      kind 0 sha256 scalar   (reps x len bytes)        CR <k> <bytes> <ns> 1 <digest hex>
+      kind 0 sha256 auto     (reps x len bytes)        CR <k> <bytes> <ns> 1 <digest hex>
       kind 1 sha256 AVX2 8-way (reps x 8 lanes x len)  CR <k> <bytes> <ns> 1 <lane0 digest hex>
       kind 2 sha512 scalar                               CR <k> <bytes> <ns> 1 <digest hex>
       kind 3 ed25519 verify  (reps verifies)             CR <k> <ops> <ns> <n_valid> -
-      kind 4 ed25519 sign    (reps signs)                CR <k> <ops> <ns> 1 <signature hex> -/
+      kind 4 ed25519 sign    (reps signs)                CR <k> <ops> <ns> 1 <signature hex>
+      kind 5 sha256 forced scalar                        CR <k> <bytes> <ns> 1 <digest hex>
+      kind 6 sha256 forced SHA-NI                        CR <k> <bytes> <ns> 1 <digest hex>
+      kind 7 CPU feature probe (one batch)               CR <k> <feature mask> <ns> 1 - -/
 namespace Live
 open LSC PP CU
 
@@ -15,7 +18,10 @@ partial def setPtrs (arr base stride i w : UInt64) : UInt64 :=
 
 partial def repHash (kind src len out reps w : UInt64) : UInt64 :=
   if reps == 0 then w else
-    let w := if kind == 0 then Sha2.sha256Raw src len out w else Sha2.sha512Raw src len out w
+    let w := if kind == 0 then Sha2.sha256Raw src len out w
+      else if kind == 5 then Sha2.sha256RawMode 1 src len out w
+      else if kind == 6 then Sha2.sha256RawMode 2 src len out w
+      else Sha2.sha512Raw src len out w
     repHash kind src len out (reps - 1) w
 
 partial def repX8 (srcs len dsts ws reps w : UInt64) : UInt64 :=
@@ -35,7 +41,10 @@ partial def repS (seed pk msg len sig buf k w : UInt64) : UInt64 :=
 
 /-- run one batch; returns (via memory at `res`) units and ok, returns token -/
 def batch (kind len reps mem srcs dsts ws out rcd work res w : UInt64) : UInt64 :=
-  if kind == 3 then
+  if kind == 7 then
+    let w := store64 res (Cpu.features w) w
+    store64 (res + 8) 1 w
+  else if kind == 3 then
     let ml := load64 rcd w
     let okc := repV (rcd + 40) (rcd + 136) ml (rcd + 72) work reps 0 ml
     let w := store64 res reps okc
@@ -70,7 +79,7 @@ partial def loop (kind len reps mem srcs dsts ws out rcd work res buf k nb w : U
   let p := putC buf p 32 p
   let p := putU buf p ok p
   let p := putC buf p 32 p
-  let p := if kind == 3 then putC buf p 45 p
+  let p := if kind == 3 || kind == 7 then putC buf p 45 p
     else putHex buf p out (if kind == 2 then 64 else if kind == 4 then 64 else 32) p
   let p := putC buf p 10 p
   let w := flush buf p p

@@ -97,7 +97,8 @@ def base(kind, ln, reps):
 REC = edrecord.record()
 MiB = 1 << 20
 CRYPTO = [
-    ("sha256", "lsc", "lsc scalar", crypto_lsc(0, MiB, 12)),
+    ("sha256", "lsc", "lsc scalar", crypto_lsc(5, MiB, 12)),
+    ("sha256", "lscni", "lsc SHA-NI", crypto_lsc(6, MiB, 12)),
     ("sha256", "lscx8", "lsc AVX2 8-way", crypto_lsc(1, 256 * 1024, 16) if HAVE_AVX2 else None),
     ("sha256", "openssl", "openssl (hashlib)", base("sha256-openssl", MiB, 150)),
     ("sha512", "lsc", "lsc scalar", crypto_lsc(2, MiB, 16)),
@@ -118,6 +119,7 @@ WBY = {w["id"]: w for w in W}
 import hashlib  # noqa: E402
 EXPECT = {
     "sha256-lsc": hashlib.sha256(b"\x5a" * MiB).hexdigest(),
+    "sha256-lscni": hashlib.sha256(b"\x5a" * MiB).hexdigest(),
     "sha256-lscx8": hashlib.sha256(b"\x5a" * 256 * 1024).hexdigest(),
     "sha256-openssl": hashlib.sha256(b"\x5a" * MiB).hexdigest(),
     "sha512-lsc": hashlib.sha512(b"\x5a" * MiB).hexdigest(),
@@ -495,13 +497,40 @@ def elf_info(path):
             rwx = True
     return dict(bytes=len(b), static=not interp, rwx=rwx)
 
+# CPU features as detected by the lsc-compiled live_crypto binary itself (CPUID + XGETBV
+# inside the Lean program, kind 7), decoded with the Cpu module's bit assignments.
+FEAT_BITS = [(0, "AES-NI"), (1, "PCLMULQDQ"), (2, "AVX"), (3, "AVX2"), (4, "SHA-NI"),
+             (5, "AVX512F"), (6, "AVX512DQ"), (7, "AVX512-IFMA"), (8, "AVX512BW"),
+             (9, "AVX512VL"), (10, "VAES"), (11, "VPCLMULQDQ"), (12, "AVX512VBMI"),
+             (13, "AVX512VBMI2"), (14, "AVX512VNNI"), (15, "AVX512BF16")]
+
+def lsc_features():
+    try:
+        cfg = struct.pack("<8Q", 7, 0, 1, 1, CC, 0, 0, 0)
+        out = subprocess.run([os.path.join(OUT, "live_crypto")], input=cfg,
+                             capture_output=True, timeout=10).stdout.decode()
+        for line in out.splitlines():
+            p = line.split()
+            # the CR line's second field is the batch index (0 for this one-shot
+            # probe); the third field is the units slot, which kind 7 fills with
+            # the feature mask.
+            if len(p) >= 3 and p[0] == "CR":
+                mask = int(p[2])
+                names = [n for b, n in FEAT_BITS if mask >> b & 1]
+                return mask, " + ".join(names) if names else "none"
+    except Exception:
+        pass
+    return None, None
+
 def meta():
     cpu = sh("grep -m1 'model name' /proc/cpuinfo | cut -d: -f2")
+    feat_mask, feat_names = lsc_features()
     virt = sh("systemd-detect-virt 2>/dev/null") or sh("lscpu | grep -i 'hypervisor vendor' | cut -d: -f2")
     flags = sh("grep -m1 flags /proc/cpuinfo")
     return dict(
         host=socket.gethostname(), cpu=cpu, vcpus=os.cpu_count(), kernel=platform.release(), virt=virt or "none",
         avx2="avx2" in flags, sha_ni="sha_ni" in flags,
+        simd_mask=feat_mask, simd=feat_names,
         commit=(os.environ.get("DEMO_COMMIT") or os.environ.get("RAILWAY_GIT_COMMIT_SHA", "")[:7]) or sh(f"git -C {ROOT} rev-parse --short HEAD"),
         dirty=False if (os.environ.get("DEMO_COMMIT") or os.environ.get("RAILWAY_GIT_COMMIT_SHA")) else bool(sh(f"git -C {ROOT} status --porcelain -- demo prog Lsc rt")),
         lean=sh(f"cat {ROOT}/lean-toolchain") or "leanprover/lean4:v4.36.0", gcc=sh("gcc --version | head -1"),
