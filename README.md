@@ -50,6 +50,8 @@ Pieces: `demo/prog/live_ring.lean` and `demo/prog/live_crypto.lean` (built by ls
 
 **Cloud copy:** `demo/Dockerfile` (build context is the repo root) packages the same demo for Railway or any container host. It uses the prebuilt, byte-for-byte deterministic lsc ELFs in `demo/bin/` (checked against `SHA256SUMS`), builds the C reference ring with gcc, binds to `0.0.0.0:$PORT` and shows a shared-cloud-vCPU banner. Benchmarks run only while a browser is connected. All tabs watch the same stream, the first connected tab is the only one that can pin a workload, and viewers are capped (`DEMO_MAX_VIEWERS`, default 40). On small containers it picks CPUs from its affinity mask and runs the two lanes one after the other.
 
+The cloud demo also runs the **gossip client live against mainnet** (a third lane in `demo/server.py`): its own status lines — signatures verified, distinct nodes seen, bad count — stream to the page's firehose section, and `/og.png` renders a shareable card from the session's real numbers. Whether inbound UDP reaches the container is itself reported on the page, honestly, from the binary's packet counter. See `demo/README.md`.
+
 ![Live demo](visuals/live-demo.png)
 *Live dashboard captured on the dev VM. Recording: [visuals/live-demo.mp4](visuals/live-demo.mp4) · [gif](visuals/live-demo.gif).*
 

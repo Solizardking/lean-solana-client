@@ -1,6 +1,13 @@
 <!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>lean-solana-client · live</title>
+<meta property="og:title" content="lean-solana-client · live">
+<meta property="og:description" content="A Solana client in pure Lean, compiled by its own no-dependencies Lean compiler: futex IPC vs C, ed25519 vs libsodium, and mainnet gossip signatures verified live — every record checked by the repo's own ed25519. Nothing on the page is hardcoded.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://lean.clawdcompute.us/">
+<meta property="og:image" content="https://lean.clawdcompute.us/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:image" content="https://lean.clawdcompute.us/og.png">
 <link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500;600&family=Inter:wght@300;400;500;600;700&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
@@ -78,16 +85,21 @@ footer .tag2{font:400 22px var(--serif);color:var(--fg);margin-bottom:6px}footer
 .pp-table tr:hover td{background:oklch(62% .21 293 / .06)}
 .sw{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:8px}
 .hint{color:var(--dim);font-size:11.5px;margin-top:8px}
+.hero1{margin:16px 0 0;max-width:780px;color:var(--fg);font-size:16.5px;line-height:1.6}
+.runbox{background:oklch(11% .02 290);border:1px solid var(--line2);border-radius:8px;padding:12px 14px;font-size:12.5px;line-height:1.7;color:oklch(86% .015 290);overflow-x:auto;white-space:pre;margin:0}
+.copybtn{margin-top:10px;background:var(--panel2);border:1px solid var(--line);color:var(--fg);border-radius:7px;padding:5px 14px;font:500 12px var(--monof);cursor:pointer}
+.copybtn:hover{border-color:oklch(40% .08 293)}
 #banner{display:none;margin:18px 0 0;padding:11px 16px;border-radius:10px;border:1px solid oklch(80% .14 85 / .4);background:oklch(80% .14 85 / .07);color:oklch(88% .1 85);font-size:13px}
 </style></head><body>
 <nav><div class="logo"><span class="orb"></span><span>LEAN<br>SOLANA</span></div>
- <div class="links"><a href="#pingpong">Ping-pong</a><a href="#stream">Streaming</a><a href="#crypto">Crypto</a><a href="#edges">Honest edges</a><a href="https://github.com/Solizardking/lean-solana-client" target="_blank" rel="noopener">GitHub</a></div>
+ <div class="links"><a href="#gossip">Gossip</a><a href="#pingpong">Ping-pong</a><a href="#stream">Streaming</a><a href="#crypto">Crypto</a><a href="#edges">Honest edges</a><a href="https://github.com/Solizardking/lean-solana-client" target="_blank" rel="noopener">GitHub</a></div>
  <div class="sp"></div><div class="mono sub" id="navclock">—</div></nav>
 <div class="wrap">
 <header>
  <div style="max-width:800px">
   <span class="pill">● live · pure Lean · own compiler · no libc</span>
   <h1>lean-solana-client, <span class="grad">measured live.</span></h1>
+  <p class="hero1">toly said a Lean Solana client would be 'easy' if you built your own no-dependencies Lean ⇒ machine compiler and used a raw futex for IPC — so <a href="https://x.com/0rdlibrary" target="_blank" rel="noopener">@0rdlibrary</a> built the compiler in Lean, and the client now speaks QUIC, TLS 1.3 and gossip with zero C anywhere in the path.</p>
   <p class="quote"><q>A lean solana client would be easy to build if you build your own no dependencies lean =&gt; machine compiler and just use a raw low level futex for ipc</q>
    — <a href="https://x.com/toly/status/2125996862952083828" target="_blank" rel="noopener">@toly</a>. Built by <a href="https://x.com/0rdlibrary" target="_blank" rel="noopener">@0rdlibrary</a>:
    <span class="mono">lsc</span>, a pure-Lean Lean IR → x86-64 compiler emitting static ELFs with no libc. Everything below is the real binaries running <i>right now</i>.</p>
@@ -98,6 +110,39 @@ footer .tag2{font:400 22px var(--serif);color:var(--fg);margin-bottom:6px}footer
 <div class="checks" id="checks"><span class="ck no"><i></i>waiting for the first batches…</span></div>
 <div id="banner"></div>
 <div class="machine" id="machine"></div>
+<!-- SIMD-LINE-SLOT: when a committed lsc binary prints its CPUID-detected SIMD
+     feature set, render that output verbatim here as a machine chip (id="simdline").
+     Until such a binary is committed, this slot stays empty on purpose: the demo
+     never substitutes /proc/cpuinfo for the binary's own detection. -->
+
+<div class="big" style="grid-template-columns:repeat(3,1fr);margin-top:14px">
+ <div class="stat"><div class="k">gossip signatures verified · mainnet live</div><div class="v"><span id="t_gossip">—</span></div><div class="sub" id="t_gossip_sub">gossip client starting…</div></div>
+ <div class="stat"><div class="k">ed25519 verify/s · this machine</div><div class="v"><span id="t_ed">—</span></div><div class="sub" id="t_ed_sub">lsc vs libsodium, same session</div></div>
+ <div class="stat"><div class="k">futex stream · ns/msg</div><div class="v"><span id="t_futex">—</span></div><div class="sub" id="t_futex_sub">lsc vs C, same session</div></div>
+</div>
+
+<div class="section" id="gossip"><div class="lab">P3 · live mainnet gossip</div><h2>The firehose</h2><span>a theorem prover is verifying mainnet gossip signatures right now — the repo's own gossip client (pure Lean, compiled by lsc) holds an ephemeral identity, sends signed PullRequests and verifies <b>every</b> record it receives with the repo's own ed25519. Watch.</span></div>
+<div class="card">
+ <div class="now" id="gossipnow">connecting to the gossip client…</div>
+ <div class="big">
+  <div class="stat"><div class="k">signatures verified</div><div class="v"><span id="g_verified">—</span></div></div>
+  <div class="stat"><div class="k">verified / s</div><div class="v"><span id="g_vps">—</span></div></div>
+  <div class="stat"><div class="k">distinct nodes seen</div><div class="v"><span id="g_nodes">—</span></div></div>
+ </div>
+ <div class="checks" style="margin-top:6px" id="gossipchips"></div>
+ <div class="sub mono" id="gossipline" style="margin-top:10px">&nbsp;</div>
+</div>
+
+<div class="card" style="margin-top:14px">
+ <h2>Run it yourself</h2><h3>every number on this page is reproducible — clone, bench, serve the same dashboard</h3>
+ <pre class="runbox mono" id="runcmd">git clone https://github.com/Solizardking/lean-solana-client.git
+cd lean-solana-client
+./bench.sh      # vector suites + benchmarks: one paste-ready table, losses included
+./demo/run.sh   # this dashboard, on your machine</pre>
+ <button class="copybtn" id="copyrun">copy commands</button>
+ <video controls preload="none" src="/live-demo.mp4" style="width:100%;border-radius:8px;margin-top:14px;background:#000"></video>
+ <div class="hint">…or watch the clip: this dashboard running (recorded earlier on the dev VM; the live counters above are this session).</div>
+</div>
 
 <div class="section" id="pingpong"><div class="lab">IPC · futex / shmem</div><h2>Ping-pong round trip</h2><span>two processes, shared mmap, two SPSC rings; 1 message out, 1 back. Lower latency / higher round-trips/s is better.</span></div>
 <div class="grid g2">
@@ -134,7 +179,7 @@ footer .tag2{font:400 22px var(--serif);color:var(--fg);margin-bottom:6px}footer
 <script>
 const COL={lsc:'var(--lsc)',lscx8:'var(--lscx8)',c:'var(--c)',ccached:'var(--ccached)',openssl:'var(--openssl)',sodium:'var(--sodium)'};
 const HEX={lsc:'#8b5cf6',lscx8:'#b9a2ff',c:'#e0b040',ccached:'#f3d27a',openssl:'#4fd9c8',sodium:'#ee6b8a'};
-const T_LOAD=Date.now();let SID=null, DRIVER=false, META=null, ST={}, RUN={ring:null,crypto:null}, FOCUS={ring:null,crypto:null}, nb=0, lastT=performance.now(), connected=false;
+const T_LOAD=Date.now();let SID=null, DRIVER=false, META=null, ST={}, RUN={ring:null,crypto:null}, FOCUS={ring:null,crypto:null}, nb=0, lastT=performance.now(), connected=false, GOSSIP=null;
 const $=id=>document.getElementById(id);
 const OV=(s,k)=>s&&s.over&&s.over.includes(k);
 const fq=(s,k)=>s&&s[k]!=null?(OV(s,k)?'≥'+fmt(s[k]):fmt(s[k])):'—';
@@ -144,7 +189,7 @@ const tw={};function tween(id,val,d=0,f=fmt){const el=$(id);if(!el)return;const 
 function tick(){for(const k in tw){const o=tw[k];if(o.to==null)continue;o.cur+= (o.to-o.cur)*0.18;if(Math.abs(o.to-o.cur)<Math.abs(o.to)*1e-4)o.cur=o.to;o.el.textContent=o.f(o.cur,o.d)}drawHist();requestAnimationFrame(tick)}
 async function init(){
  META=await (await fetch('/api/meta')).json();
- const s=await (await fetch('/api/state')).json(); ST=s.state; RUN=s.running; FOCUS=s.focus;
+ const s=await (await fetch('/api/state')).json(); ST=s.state; RUN=s.running; FOCUS=s.focus; GOSSIP=s.gossip||null;
  const m=META, elf=m.elf.live_ring||{};
  $('machine').innerHTML=[['host',m.host],['cpu',m.cpu],['vCPUs',m.vcpus],['virt',m.virt],['kernel',m.kernel],
   ['CPUs available',m.affinity.length+(m.cpu_mhz?' @ '+Math.round(+m.cpu_mhz)+' MHz':'')],['ring CPUs',m.ring_cpus.join(' ↔ ')],['crypto CPU',m.crypto_cpu],['AVX2',m.avx2?'yes':'no'],['SHA-NI',m.sha_ni?'yes (openssl uses it; lsc does not yet)':'no'],
@@ -159,9 +204,11 @@ async function init(){
   `Latency percentiles are exact over a per-round-trip TSC histogram (1 tick buckets up to 262,143 ticks, ~100 µs; longer RTTs fall in the overflow bucket, max is tracked separately), converted with each batch's measured ns/tick. rdtsc and histogram work are inside the round-trips/s timing for every implementation alike.`,
   `<b>Crypto trails openssl/libsodium</b>: SHA-256 has no SHA-NI path yet (openssl uses SHA-NI); ed25519 is a straightforward 5×51-limb implementation. Baselines are called from Python (hashlib = OpenSSL ${(m.openssl||'').replace('OpenSSL ','')}, pyca/cryptography, ${m.sodium}); per-call overhead slightly <i>understates</i> them on the ed25519 rows.`,
   `AVX2 8-way SHA-256 is aggregate throughput over 8 independent equal-length messages (batch hashing), not single-stream.`,
+  `<b>Gossip counters</b> are the gossip binary's own status lines, parsed — never synthesized by the server. verified/s is capped by the scalar ed25519 verify (~3k/s on a desktop core, less on these shared vCPUs); every record is verified, none are sampled away. If this host's network drops inbound UDP, the section says so and the counters stay at zero.`,
   `Nothing on this page is hardcoded: values appear only after a process prints them this session. Raw lines are shown at the right.`].map(x=>`<li>${x}</li>`).join('');
  $('foot').innerHTML=`Server: <span class="mono">demo/server.py</span> · binaries: <span class="mono">out/live_ring</span>, <span class="mono">out/live_crypto</span> (lsc), <span class="mono">out/ring_live_c</span> (gcc, reference) · launch: <span class="mono">./demo/run.sh</span> · ${m.missing.length?'missing: '+m.missing.join(', '):'all baselines present'}`;
- buildCrypto(); render(); connect(); requestAnimationFrame(tick);
+ buildCrypto(); render(); renderGossip(); connect(); requestAnimationFrame(tick);
+ const cb=$('copyrun');if(cb)cb.onclick=()=>{const t=$('runcmd').textContent;(navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(()=>{cb.textContent='copied ✓'},()=>{cb.textContent='select the box and copy manually'})};
 }
 function W(id){return META.workloads.find(w=>w.id===id)}
 function connect(){
@@ -174,6 +221,7 @@ function connect(){
   else if(ev.type==='batch'){const s=ST[ev.id];s.last=ev.last;s.slice=ev.slice;if(ev.hist)s.hist=ev.hist;s.ok=ev.ok;s.batches=ev.batches;nb++;pushRaw(`[${ev.id}] ${ev.raw}`);render(ev.id)}
   else if(ev.type==='running'){RUN[ev.lane]=ev.id;render()}
   else if(ev.type==='slice_end'){ST[ev.id].spark=ev.spark}
+  else if(ev.type==='gossip'){GOSSIP=ev.gossip;renderGossip();renderChecks()}
   else if(ev.type==='focus'){FOCUS=ev.focus;render()}};
  setInterval(()=>{const now=performance.now();if(META){const up=Math.floor((Date.now()-T_LOAD)/1000);$('navclock').textContent=`viewing ${Math.floor(up/60)}m ${String(up%60).padStart(2,'0')}s · ${META.vcpus} vCPU · ${META.cloud?'shared cloud':'dev VM'}`}const r=nb*1000/(now-lastT);nb=0;lastT=now;
   $('rate').textContent=`${r.toFixed(1)} batches/s streamed`;
@@ -203,7 +251,30 @@ function render(changed){
   sb.push(`<div class="bar ${RUN.ring===id?'run':''} ${FOCUS.ring===id?'pin':''}" data-id="${id}"><div class="lbl">${w.mode} · ${w.label}</div><div class="trk"><div class="fill" style="width:${v?Math.max(1.5,100*Math.log10(1+v)/Math.log10(1+mx)):0}%;background:${HEX[w.impl]}"></div></div><div class="val mono">${v?v.toFixed(1):'—'} <small>ns/msg</small>${ST[id].ok===false?'<span class="badge no">BAD</span>':''}</div></div>`)}
  $('streambars').innerHTML=sb.join('')+'<div class="hint">bar length is log-scaled (futex is ~10× slower than busy-poll). Values are slice averages.</div>';
  $('streambars').querySelectorAll('.bar').forEach(b=>b.onclick=()=>focus(b.dataset.id));
- renderCrypto(); renderChecks();
+ renderCrypto(); renderChecks(); renderTiles();
+}
+function renderTiles(){
+ const ev=ST['edverify-lsc']&&ST['edverify-lsc'].slice, so=ST['edverify-sodium']&&ST['edverify-sodium'].slice;
+ if(ev&&ev.rate){tween('t_ed',ev.rate,0);$('t_ed_sub').innerHTML=`lsc (pure Lean) · libsodium <b>${so&&so.rate?fmt(so.rate):'—'}</b>/s${so&&so.rate?` · libsodium is <b>${(so.rate/ev.rate).toFixed(1)}×</b> lsc — the honest gap`:''}`}
+ const fl=ST['stream-futex-lsc']&&ST['stream-futex-lsc'].slice, fc=ST['stream-futex-c']&&ST['stream-futex-c'].slice;
+ if(fl&&fl.nspm){tween('t_futex',fl.nspm,1,v=>fmt(v,1));$('t_futex_sub').innerHTML=`lsc (pure Lean) · C <b>${fc&&fc.nspm?fc.nspm.toFixed(1):'—'}</b> ns/msg${fc&&fc.nspm?` · lsc is <b>${(fc.nspm/fl.nspm).toFixed(2)}×</b> the C time`:''}`}
+}
+function renderGossip(){
+ const g=GOSSIP;if(!g)return;
+ const chips=(k,v)=>`<span class="ck"><i></i>${k} <b class="mono">${v}</b></span>`;
+ if(g.status==='live'){tween('g_verified',g.cum_verified,0);tween('t_gossip',g.cum_verified,0);tween('g_vps',g.verified_per_s,1,v=>fmt(v,1));tween('g_nodes',g.nodes,0);
+  $('t_gossip_sub').innerHTML=`at <b>${fmt(g.verified_per_s,1)}</b> verified/s · <b>${g.nodes}</b> nodes seen · bad <b style="color:${g.cum_bad?'var(--bad)':'var(--ok)'}">${g.cum_bad}</b>`;
+  $('gossipnow').innerHTML=`<span style="color:var(--ok)">● LIVE</span> · cluster <b>${g.cluster}</b> · entrypoint <span class="mono">${g.entrypoint||'—'}</span> · run t=${g.t_s}s · session uptime counts every verified signature — no sampling shortcuts`;
+ }else if(g.status==='no-inbound'){
+  $('gossipnow').innerHTML=`<span style="color:var(--warn)">● NO INBOUND UDP ON THIS HOST</span> · the client has sent <b>${g.pulls}</b> signed PullRequests to the ${g.cluster} entrypoint and received <b>0 packets</b> back — this host's network drops inbound UDP, the same wall the dev sandbox hit (PHASE3-GOSSIP.md). The counters stay at zero rather than being simulated. A UDP-capable host is the only missing piece.`;
+  $('t_gossip_sub').textContent='no inbound UDP on this host — see the firehose section';
+ }else if(g.status==='missing'||g.status==='disabled'){
+  $('gossipnow').innerHTML=`gossip client is not running on this host (status: ${g.status}). Run <span class="mono">./demo/run.sh</span> where <span class="mono">out/gossip</span> is built to see it locally.`;
+ }else{
+  $('gossipnow').innerHTML=`gossip client ${g.status}… · cluster <b>${g.cluster}</b>${g.entrypoint?` · entrypoint <span class="mono">${g.entrypoint}</span>`:''}`;
+ }
+ $('gossipchips').innerHTML=[['records',g.cum_records],['bad',g.cum_bad],['malformed',g.malformed],['packets in',g.pkts],['pulls sent',g.pulls],['pongs sent',g.pongs],['restarts',g.restarts]].map(([k,v])=>chips(k,v==null?'—':Number(v).toLocaleString())).join('')+`<span class="tot">entrypoint source: ${g.entrypoint_source||'—'}</span>`;
+ if(g.last_line)$('gossipline').textContent='last status line: '+g.last_line;
 }
 function renderChecks(){if(!META)return;const e=META.elf||{},ids=Object.keys(ST);
  const rep=ids.filter(i=>ST[i].batches>0);
@@ -214,7 +285,9 @@ function renderChecks(){if(!META)return;const e=META.elf||{},ids=Object.keys(ST)
   [`ping-pong replies wrong: ${pp.length?badN:'…'}`,pp.length?badN===0:null],
   ['stream checksums verified',grp('stream')],
   ['SHA digests = hashlib',(()=>{const a=grp('sha256'),b=grp('sha512');return a==null&&b==null?null:(a!==false&&b!==false)})()],
-  ['ed25519 sigs = libsodium, verifies valid',(()=>{const a=grp('edsign'),b=grp('edverify');return a==null&&b==null?null:(a!==false&&b!==false)})()]];
+  ['ed25519 sigs = libsodium, verifies valid',(()=>{const a=grp('edsign'),b=grp('edverify');return a==null&&b==null?null:(a!==false&&b!==false)})()],
+  [`mainnet gossip verified live: ${GOSSIP&&GOSSIP.cum_verified?GOSSIP.cum_verified.toLocaleString():'…'} · bad ${GOSSIP?GOSSIP.cum_bad:'…'}`,
+   !GOSSIP?null:GOSSIP.cum_bad>0?false:GOSSIP.status==='live'?true:null]];
  $('checks').innerHTML=items.map(([t,ok])=>`<span class="ck ${ok?'':'no'}"><i style="${ok===false?'background:var(--bad)':''}"></i>${t}</span>`).join('')+`<span class="tot">${rep.length}/${ids.length} workloads reported live</span>`}
 let lastPP=null, histMode='busy';
 const CR=[['sha256','SHA-256','MB/s','single-stream 1 MiB messages; AVX2 = 8 lanes × 256 KiB'],['sha512','SHA-512','MB/s','1 MiB messages'],

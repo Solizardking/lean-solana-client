@@ -9,8 +9,8 @@ every number on the page is computed from a line some process printed during thi
 Two lanes run concurrently: the ring lane (CPUs RING_A/RING_B) and the crypto lane (CPU CRYPTO).
 Within a lane, one workload runs at a time; lsc and its baselines alternate in the same lane.
 """
-import argparse, bisect, collections, json, math, os, platform, queue, signal, socket
-import secrets, struct, subprocess, sys, threading, time
+import argparse, bisect, collections, json, math, os, platform, queue, re, signal, socket
+import secrets, struct, subprocess, sys, threading, time, urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -18,6 +18,7 @@ ROOT = os.path.dirname(HERE)
 OUT = os.path.join(ROOT, "out")
 sys.path.insert(0, HERE)
 import edrecord  # noqa: E402
+import ogcard  # noqa: E402
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
@@ -31,6 +32,12 @@ ap.add_argument("--ring-cpus", default="2,4")
 ap.add_argument("--crypto-cpu", type=int, default=6)
 ap.add_argument("--serial", action="store_true", help="one lane at a time (no concurrency)")
 ap.add_argument("--always", action="store_true", help="keep benchmarking with no viewer")
+ap.add_argument("--no-gossip", action="store_true", default=os.environ.get("DEMO_GOSSIP") == "off",
+                help="do not run the live gossip client (out/gossip)")
+ap.add_argument("--gossip-dur", type=int, default=int(os.environ.get("DEMO_GOSSIP_DUR", "86400")),
+                help="seconds per gossip run before the supervisor restarts it")
+ap.add_argument("--gossip-cluster", default=os.environ.get("DEMO_GOSSIP_CLUSTER", "mainnet"),
+                choices=("mainnet", "devnet"))
 args = ap.parse_args()
 if args.bin:
     OUT = os.path.abspath(args.bin)
@@ -167,6 +174,129 @@ def publish(ev):
                 q.put_nowait(data)
             except queue.Full:
                 pass
+
+# ── gossip lane ──────────────────────────────────────────────────────────────
+# Runs the real lsc gossip client (out/gossip, prog/gossip/gossip.lean) as a
+# long-lived child: signed PullRequests to a mainnet entrypoint, every inbound
+# CrdsValue signature verified by the repo's own ed25519. The supervisor only
+# parses the binary's own status lines — counters are never synthesized here.
+# If the host has no UDP return path the binary still sends pulls and receives
+# nothing; the snapshot says so (status "no-inbound") instead of faking flow.
+GOSSIP_BIN = os.path.join(OUT, "gossip")
+GOSSIP = dict(enabled=not args.no_gossip, status="disabled" if args.no_gossip else "starting",
+              cluster=args.gossip_cluster, entrypoint=None, entrypoint_source=None,
+              id=None, t_s=0, nodes=0, records=0, verified=0, bad=0, malformed=0,
+              pkts=0, pongs=0, pulls=0, verified_per_s=0.0,
+              cum_records=0, cum_verified=0, cum_bad=0, nodes_max=0,
+              started_at=None, restarts=0, last_line=None)
+GOSSIP_OFF = dict(records=0, verified=0, bad=0)   # folded in on each restart
+_gossip_prev = {"wall": None, "verified": 0}
+GOSSIP_STATUS_RE = re.compile(
+    r"t=(\d+)s nodes=(\d+) records=(\d+) verified=(\d+) bad=(\d+) malformed=(\d+) "
+    r"pkts=(\d+) pongs=(\d+) pulls=(\d+)")
+GOSSIP_HEADER_RE = re.compile(r"gossip-client v1 cluster=(\S+) entrypoint=(\S+) bind-port=(\d+)")
+ENTRYPOINT_HOST = {"mainnet": "entrypoint.mainnet-beta.solana.com",
+                   "devnet": "entrypoint.devnet.solana.com"}
+
+def gossip_snapshot():
+    with lock:
+        return dict(GOSSIP)
+
+def _gossip_set(**kw):
+    with lock:
+        GOSSIP.update(kw)
+    publish(dict(type="gossip", gossip=gossip_snapshot()))
+
+def resolve_entrypoint_ip(host):
+    """Fresh entrypoint A record over HTTPS (DoH) — the one lookup that works
+    even where UDP DNS does not. None on failure: the binary then falls back
+    to its own DNS, then to its compiled-in fallback constant."""
+    try:
+        req = urllib.request.Request(
+            f"https://cloudflare-dns.com/dns-query?name={host}&type=A",
+            headers={"Accept": "application/dns-json", "User-Agent": "lean-solana-demo"})
+        with urllib.request.urlopen(req, timeout=6) as r:
+            for a in json.load(r).get("Answer", []):
+                if a.get("type") == 1:
+                    return a["data"]
+    except Exception:
+        pass
+    return None
+
+def _gossip_parse(line):
+    m = GOSSIP_HEADER_RE.search(line)
+    if m:
+        _gossip_set(entrypoint=m.group(2), status="starting", t_s=0, nodes=0, records=0,
+                    verified=0, bad=0, malformed=0, pkts=0, pongs=0, pulls=0,
+                    verified_per_s=0.0)
+        return
+    if line.startswith("entrypoint source:"):
+        _gossip_set(entrypoint_source=line.split(":", 1)[1].strip())
+        return
+    if line.startswith("id="):
+        _gossip_set(id=line[3:].strip())
+        return
+    m = GOSSIP_STATUS_RE.search(line)
+    if not m:
+        return
+    t_s, nodes, records, verified, bad, malformed, pkts, pongs, pulls = map(int, m.groups())
+    now = time.time()
+    prev = _gossip_prev
+    vps = GOSSIP["verified_per_s"]
+    if prev["wall"] is not None and now > prev["wall"] and verified >= prev["verified"]:
+        vps = (verified - prev["verified"]) / (now - prev["wall"])
+    prev["wall"], prev["verified"] = now, verified
+    status = "live" if pkts > 0 else ("no-inbound" if t_s >= 20 else "starting")
+    with lock:
+        RAW.append(f"[gossip] {line[:150]}")
+    _gossip_set(status=status, t_s=t_s, nodes=nodes, records=records, verified=verified,
+                bad=bad, malformed=malformed, pkts=pkts, pongs=pongs, pulls=pulls,
+                verified_per_s=round(vps, 2),
+                cum_records=GOSSIP_OFF["records"] + records,
+                cum_verified=GOSSIP_OFF["verified"] + verified,
+                cum_bad=GOSSIP_OFF["bad"] + bad,
+                nodes_max=max(GOSSIP["nodes_max"], nodes), last_line=line)
+
+def gossip_supervisor():
+    if args.no_gossip:
+        return
+    if not os.path.exists(GOSSIP_BIN):
+        _gossip_set(status="missing")
+        print(f"gossip: {GOSSIP_BIN} not found, gossip lane disabled", flush=True)
+        return
+    backoff = 5
+    while True:
+        ip = resolve_entrypoint_ip(ENTRYPOINT_HOST[args.gossip_cluster])
+        argv = [GOSSIP_BIN]
+        if args.gossip_cluster == "mainnet":
+            argv.append("mainnet")
+        argv.append(f"dur={args.gossip_dur}")
+        if ip:
+            argv.append(f"ip={ip}")
+        _gossip_set(status="starting", started_at=time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
+                    entrypoint_source=f"doh (cloudflare) -> {ip}" if ip else "binary dns/fallback")
+        try:
+            p = subprocess.Popen(argv, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                 start_new_session=True, bufsize=0)
+        except OSError as e:
+            _gossip_set(status="exited", last_line=str(e))
+            time.sleep(backoff)
+            continue
+        CUR["gossip"] = p
+        try:
+            for raw in iter(p.stdout.readline, b""):
+                _gossip_parse(raw.decode(errors="replace").strip())
+        finally:
+            p.wait()
+            with lock:
+                GOSSIP_OFF["records"] += GOSSIP["records"]
+                GOSSIP_OFF["verified"] += GOSSIP["verified"]
+                GOSSIP_OFF["bad"] += GOSSIP["bad"]
+                GOSSIP["restarts"] += 1
+                GOSSIP["records"] = GOSSIP["verified"] = GOSSIP["bad"] = 0
+            _gossip_prev["wall"] = None
+            _gossip_set(status="exited")
+        time.sleep(backoff)
 
 def parse_pp(w, parts, agg):
     k, n, ns, ticks, bad, mx = map(int, parts[1:7])
@@ -357,12 +487,53 @@ def meta():
         model_id=sh("grep -m1 -E '^model\\s' /proc/cpuinfo | cut -d: -f2").strip(), slice_s=args.slice, serial=args.serial,
         bins=EDGES,
         bins_note="exact per-round-trip TSC histogram, converted with the batch's measured ns/tick",
-        elf={k: elf_info(os.path.join(OUT, k)) for k in ("live_ring", "live_crypto", "ring_live_c")},
+        elf={k: elf_info(os.path.join(OUT, k)) for k in ("live_ring", "live_crypto", "ring_live_c", "gossip")},
         workloads=[{k: w[k] for k in ("id", "lane", "test", "mode", "impl", "label")} for w in W],
+        gossip=dict(enabled=not args.no_gossip, cluster=args.gossip_cluster),
+        max_viewers=args.max_viewers,
         missing=([] if HAVE_NACL else ["libsodium rows (pip install pynacl)"]) +
-                ([] if HAVE_CRYPTO else ["openssl ed25519 rows (pip install cryptography)"]),
+                ([] if HAVE_CRYPTO else ["openssl ed25519 rows (pip install cryptography)"]) +
+                ([] if os.path.exists(GOSSIP_BIN) else ["gossip binary (out/gossip)"]),
     )
 META = meta()
+
+# ── OG benchmark card ────────────────────────────────────────────────────────
+def og_png(host):
+    g = gossip_snapshot()
+    with lock:
+        st = {k: dict(v) for k, v in STATE.items()}
+    cpu = (META["cpu"] or "").strip() or META["host"]
+    date = time.strftime("%Y-%m-%d")
+    if g.get("cum_verified", 0) > 0:
+        headline = f"{g['cum_verified']:,}"
+        label = f"gossip signatures verified - mainnet - bad {g.get('cum_bad', 0)}"
+        lines = [f"at {g.get('verified_per_s', 0):,.0f} verified/s now - nodes seen {g.get('nodes_max', 0)}",
+                 f"records {g.get('cum_records', 0):,} - every one checked by the repo own ed25519",
+                 f"{cpu} - commit {META['commit']} - {date}"]
+    else:
+        ev = (st.get("edverify-lsc") or {}).get("slice") or {}
+        so = (st.get("edverify-sodium") or {}).get("slice") or {}
+        if ev.get("rate"):
+            headline = f"{ev['rate']:,.0f}/s"
+            label = "ed25519 verifies per second - pure Lean (lsc)"
+            lines = [(f"libsodium {so['rate']:,.0f}/s in the same session" if so.get("rate")
+                      else "openssl + libsodium baselines live in the same session"),
+                     "futex IPC vs C - SHA-256/512 - mainnet gossip client",
+                     f"{cpu} - commit {META['commit']} - {date}"]
+        else:
+            headline = "LIVE"
+            label = "real lsc binaries benchmarking now"
+            lines = ["futex IPC - SHA-256/512 - ed25519 - mainnet gossip",
+                     "every number printed by a process this session",
+                     f"{cpu} - commit {META['commit']} - {date}"]
+    return ogcard.render(headline, label, lines, host or "lean.clawdcompute.us")
+
+def clip_path():
+    for cand in (os.path.join(ROOT, "visuals", "live-demo.mp4"),
+                 os.path.join(HERE, "web", "live-demo.mp4")):
+        if os.path.exists(cand):
+            return cand
+    return None
 
 # ── HTTP ─────────────────────────────────────────────────────────────────────
 class H(BaseHTTPRequestHandler):
@@ -383,9 +554,28 @@ class H(BaseHTTPRequestHandler):
             return self._send(204, b"", "image/x-icon")
         if self.path == "/api/meta":
             return self._send(200, json.dumps(META))
+        if self.path == "/api/gossip":
+            return self._send(200, json.dumps(gossip_snapshot()))
+        if self.path == "/og.png":
+            body = og_png(self.headers.get("Host", ""))
+            self.send_response(200)
+            self.send_header("Content-Type", "image/png"); self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=300"); self.end_headers()
+            return self.wfile.write(body)
+        if self.path == "/live-demo.mp4":
+            p = clip_path()
+            if not p:
+                return self._send(404, "{}")
+            with open(p, "rb") as f:
+                body = f.read()
+            self.send_response(200)
+            self.send_header("Content-Type", "video/mp4"); self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "public, max-age=3600"); self.end_headers()
+            return self.wfile.write(body)
         if self.path == "/api/state":
             with lock:
                 return self._send(200, json.dumps(dict(state=STATE, running=RUNNING, focus=FOCUS,
+                                                       gossip=dict(GOSSIP),
                                                        raw=list(RAW), t=time.time() - T0)))
         if self.path == "/events":
             q = queue.Queue(maxsize=2000)
@@ -420,6 +610,22 @@ class H(BaseHTTPRequestHandler):
                 publish_driver()
             return
         self._send(404, "{}")
+    def do_HEAD(self):
+        if self.path in ("/", "/index.html"):
+            n = os.path.getsize(os.path.join(HERE, "web", "index.html"))
+            ctype = "text/html; charset=utf-8"
+        elif self.path == "/og.png":
+            n = len(og_png(self.headers.get("Host", "")))
+            ctype = "image/png"
+        elif self.path == "/live-demo.mp4" and clip_path():
+            n = os.path.getsize(clip_path())
+            ctype = "video/mp4"
+        else:
+            self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers()
+            return
+        self.send_response(200)
+        self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(n))
+        self.send_header("Cache-Control", "no-store"); self.end_headers()
     def do_POST(self):
         if self.path.startswith("/api/focus"):
             n = int(self.headers.get("Content-Length") or 0)
@@ -444,6 +650,7 @@ def main():
         if not os.path.exists(exe):
             sys.exit(f"missing {exe}: run ./demo/run.sh (it builds everything)")
     threading.Thread(target=viewer_watch, daemon=True).start()
+    threading.Thread(target=gossip_supervisor, daemon=True).start()
     lanes = ["ring", "crypto"]
     for lane in lanes:
         threading.Thread(target=lane_loop, args=(lane,), daemon=True).start()

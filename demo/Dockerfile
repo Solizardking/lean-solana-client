@@ -12,7 +12,8 @@ RUN pip install --no-cache-dir "pynacl==1.6.2" "cryptography>=44"
 WORKDIR /app
 COPY lean-toolchain ./
 COPY demo/ demo/
-RUN mkdir -p out && cd demo/bin && sha256sum -c SHA256SUMS && cp live_ring live_crypto /app/out/ && chmod +x /app/out/*
+COPY visuals/live-demo.mp4 visuals/live-demo.mp4
+RUN mkdir -p out && cd demo/bin && sha256sum -c SHA256SUMS && cp live_ring live_crypto gossip /app/out/ && chmod +x /app/out/*
 COPY --from=cbuild /src/ring_live_c /app/out/ring_live_c
 ENV HOST=0.0.0.0 DEMO_CLOUD=1 PYTHONUNBUFFERED=1
 EXPOSE 8787
