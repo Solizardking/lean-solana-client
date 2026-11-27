@@ -8,7 +8,7 @@
 set -u; cd "$(dirname "$0")/.."; L=./.lake/build/bin/lsc; fail=0
 export PATH="$HOME/.elan/bin:$PATH"   # lsc shells out to `lean`
 mkdir -p out
-CRYPTO="prog/pp_lib.lean prog/crypto/util.lean prog/crypto/sha2_compress.lean prog/crypto/sha2.lean prog/crypto/ed25519_gen.lean prog/crypto/ed25519.lean"
+CRYPTO="prog/pp_lib.lean prog/crypto/util.lean prog/crypto/sha2_compress.lean prog/crypto/sha256ni.lean prog/crypto/sha2.lean prog/crypto/ed25519_gen.lean prog/crypto/ed25519.lean"
 GOSSIP="prog/gossip/strdata.lean prog/gossip/net.lean prog/gossip/wire.lean"
 
 python3 scripts/gen_gossip_strdata.py > prog/gossip/strdata.lean || { echo "FAIL gen strdata"; exit 1; }

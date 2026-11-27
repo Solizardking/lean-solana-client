@@ -31,4 +31,18 @@ def lsc_main (w : UInt64) : UInt64 :=
   let d2 := sha512 (afterBytes w big) w
   let q2 := bytesPtr d2 w
   let w := printHex "sha512 million_a " q2 64 q2
+  -- forced paths: scalar (mode 1) and SHA-NI (mode 2) must produce identical digests
+  let w := sha256RawMode 1 (strData s1) (strLen s1) out w
+  let w := printHex "sha256s abc " out 32 w
+  let w := sha256RawMode 2 (strData s1) (strLen s1) out w
+  let w := printHex "sha256n abc " out 32 w
+  let w := sha256RawMode 1 (strData s3) (strLen s3) out w
+  let w := printHex "sha256s 896 " out 32 w
+  let w := sha256RawMode 2 (strData s3) (strLen s3) out w
+  let w := printHex "sha256n 896 " out 32 w
+  let p := bytesPtr big w
+  let w := sha256RawMode 1 p 1000000 out w
+  let w := printHex "sha256s million_a " out 32 w
+  let w := sha256RawMode 2 p 1000000 out w
+  let w := printHex "sha256n million_a " out 32 w
   after w 0

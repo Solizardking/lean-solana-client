@@ -11,8 +11,21 @@ partial def copyBytes (dst src n w : UInt64) : UInt64 :=
     let x := load8 src w
     copyBytes (dst + 1) (src + 1) (n - 1) (store8 dst x x)
 
+partial def blocks256sc (st p n w : UInt64) : UInt64 :=
+  if n < 64 then w else blocks256sc st (p + 64) (n - 64) (c256 st p w)
+
+partial def blocks256ni (st p n w : UInt64) : UInt64 :=
+  if n < 64 then w else blocks256ni st (p + 64) (n - 64) (Sha2Ni.c256ni st p w)
+
+/-- SHA-256 block loop: SHA-NI when the CPU offers it (runtime-detected), scalar otherwise. -/
 partial def blocks256 (st p n w : UInt64) : UInt64 :=
-  if n < 64 then w else blocks256 st (p + 64) (n - 64) (c256 st p w)
+  if Cpu.hasSha w == 1 then blocks256ni st p n w else blocks256sc st p n w
+
+/-- mode: 0 = auto, 1 = force scalar, 2 = force SHA-NI -/
+partial def blocks256Mode (mode st p n w : UInt64) : UInt64 :=
+  if mode == 1 then blocks256sc st p n w
+  else if mode == 2 then blocks256ni st p n w
+  else blocks256 st p n w
 
 partial def blocks512 (st p n w : UInt64) : UInt64 :=
   if n < 128 then w else blocks512 st (p + 128) (n - 128) (c512 st p w)
@@ -50,21 +63,26 @@ partial def out64 (dst st i n w : UInt64) : UInt64 :=
 /-- scratch region for one hash call (globals bss, single-threaded) -/
 def scratch (w : UInt64) : UInt64 := globals w + 16384
 
-/-- SHA-256 of `len` bytes at `src` → 32 bytes at `dst`. -/
-def sha256Raw (src len dst w : UInt64) : UInt64 :=
+/-- SHA-256 of `len` bytes at `src` → 32 bytes at `dst`. `mode`: 0 = auto-dispatch,
+    1 = force the scalar path, 2 = force SHA-NI (tests use 1/2 to hold both paths to the
+    same vectors; production code uses 0). -/
+def sha256RawMode (mode src len dst w : UInt64) : UInt64 :=
   let sc := scratch w
   let st := sc
   let pad := sc + 64
   let w := iv256 st w
-  let w := blocks256 st src len w
+  let w := blocks256Mode mode st src len w
   let rem := len % 64
   let w := zero64 pad 128 w
   let w := copyBytes pad (src + (len - rem)) rem w
   let w := store8 (pad + rem) 0x80 w
   let tot : UInt64 := if rem < 56 then 64 else 128
   let w := store64 (pad + tot - 8) (bswap64 (len * 8)) w
-  let w := blocks256 st pad tot w
+  let w := blocks256Mode mode st pad tot w
   out32 dst st 0 w
+
+/-- SHA-256 of `len` bytes at `src` → 32 bytes at `dst` (auto-dispatch). -/
+def sha256Raw (src len dst w : UInt64) : UInt64 := sha256RawMode 0 src len dst w
 
 /-- SHA-512 of `len` bytes at `src` → 64 bytes at `dst` (len < 2^61). -/
 def sha512Raw (src len dst w : UInt64) : UInt64 :=

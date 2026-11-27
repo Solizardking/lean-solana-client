@@ -5,7 +5,7 @@
 set -u; cd "$(dirname "$0")/.."; L=./.lake/build/bin/lsc; fail=0
 python3 scripts/gen_sha2.py >/dev/null; python3 scripts/gen_ed25519.py >/dev/null
 G="prog/pp_lib.lean prog/crypto/util.lean prog/crypto/aesgcm.lean tests/crypto/gcm_vectors.lean"
-K="prog/pp_lib.lean prog/crypto/util.lean prog/crypto/sha2_compress.lean prog/crypto/sha2.lean prog/crypto/ed25519_gen.lean prog/crypto/ed25519.lean prog/crypto/x25519.lean prog/crypto/hkdf.lean tests/crypto/kdf_vectors.lean"
+K="prog/pp_lib.lean prog/crypto/util.lean prog/crypto/sha2_compress.lean prog/crypto/sha256ni.lean prog/crypto/sha2.lean prog/crypto/ed25519_gen.lean prog/crypto/ed25519.lean prog/crypto/x25519.lean prog/crypto/hkdf.lean tests/crypto/kdf_vectors.lean"
 for mode in "" "--no-ra" "--no-inline"; do
   m=${mode:-default}
   $L build $mode out/gcmv $G >/dev/null 2>&1 || { echo "FAIL build gcm $m"; fail=1; continue; }

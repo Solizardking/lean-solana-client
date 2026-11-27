@@ -4,7 +4,7 @@
 # (tx must land) if one answers on 127.0.0.1:18899, and 3 x 16,000 parser fuzz cases.
 set -u; cd "$(dirname "$0")/.."; L=./.lake/build/bin/lsc; fail=0
 python3 scripts/gen_sha2.py >/dev/null; python3 scripts/gen_ed25519.py >/dev/null; python3 scripts/gen_cert.py >/dev/null
-B="prog/pp_lib.lean prog/crypto/util.lean prog/crypto/sha2_compress.lean prog/crypto/sha2.lean prog/crypto/ed25519_gen.lean prog/crypto/ed25519.lean prog/crypto/x25519.lean prog/crypto/aesgcm.lean prog/crypto/hkdf.lean prog/net/sys.lean prog/quic/proto.lean prog/quic/cert_gen.lean prog/quic/client.lean"
+B="prog/pp_lib.lean prog/crypto/util.lean prog/crypto/sha2_compress.lean prog/crypto/sha256ni.lean prog/crypto/sha2.lean prog/crypto/ed25519_gen.lean prog/crypto/ed25519.lean prog/crypto/x25519.lean prog/crypto/aesgcm.lean prog/crypto/hkdf.lean prog/net/sys.lean prog/quic/proto.lean prog/quic/cert_gen.lean prog/quic/client.lean"
 $L build out/lsc-quic $B prog/quic/main_client.lean >/dev/null 2>&1 || { echo "FAIL build lsc-quic"; exit 1; }
 $L build out/lsc-tpu $B prog/solana/tx.lean prog/solana/main_tpu.lean >/dev/null 2>&1 || { echo "FAIL build lsc-tpu"; exit 1; }
 $L build out/fuzzq $B tests/quic/fuzz_frames.lean >/dev/null 2>&1 || { echo "FAIL build fuzz"; exit 1; }
