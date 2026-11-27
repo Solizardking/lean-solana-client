@@ -12,7 +12,8 @@ namespace Ed
 open LSC
 
 -- ── field helpers ──────────────────────────────────────────────────────────
-partial def sqn (a : Fe) (n : UInt64) : Fe := if n == 0 then a else sqn (fsq a) (n - 1)
+partial def sqn (w : UInt64) (a : Fe) (n : UInt64) : Fe × UInt64 :=
+  if n == 0 then (a, w) else let (a, w) := fsq w a; sqn w a (n - 1)
 
 /-- z^(2^250 - 1) and z^11 (shared prefix of inversion and the square-root power) -/
 structure Pre where
@@ -20,33 +21,39 @@ structure Pre where
   z11 : Fe
 deriving Inhabited
 
-def chain (z : Fe) : Pre :=
-  let t0 := fsq z                 -- 2
-  let t1 := sqn t0 2              -- 8
-  let t1 := fmul z t1             -- 9
-  let z11 := fmul t0 t1           -- 11
-  let t2 := fsq z11               -- 22
-  let t1 := fmul t1 t2            -- 2^5 - 1
-  let t2 := sqn t1 5
-  let t1 := fmul t2 t1            -- 2^10 - 1
-  let t2 := sqn t1 10
-  let t2 := fmul t2 t1            -- 2^20 - 1
-  let t3 := sqn t2 20
-  let t2 := fmul t3 t2            -- 2^40 - 1
-  let t2 := sqn t2 10
-  let t1 := fmul t2 t1            -- 2^50 - 1
-  let t2 := sqn t1 50
-  let t2 := fmul t2 t1            -- 2^100 - 1
-  let t3 := sqn t2 100
-  let t2 := fmul t3 t2            -- 2^200 - 1
-  let t2 := sqn t2 50
-  let t1 := fmul t2 t1            -- 2^250 - 1
-  ⟨t1, z11⟩
+def chain (w : UInt64) (z : Fe) : Pre × UInt64 :=
+  let (t0, w) := fsq w z          -- 2
+  let (t1, w) := sqn w t0 2       -- 8
+  let (t1, w) := fmul w z t1      -- 9
+  let (z11, w) := fmul w t0 t1    -- 11
+  let (t2, w) := fsq w z11        -- 22
+  let (t1, w) := fmul w t1 t2     -- 2^5 - 1
+  let (t2, w) := sqn w t1 5
+  let (t1, w) := fmul w t2 t1     -- 2^10 - 1
+  let (t2, w) := sqn w t1 10
+  let (t2, w) := fmul w t2 t1     -- 2^20 - 1
+  let (t3, w) := sqn w t2 20
+  let (t2, w) := fmul w t3 t2     -- 2^40 - 1
+  let (t2, w) := sqn w t2 10
+  let (t1, w) := fmul w t2 t1     -- 2^50 - 1
+  let (t2, w) := sqn w t1 50
+  let (t2, w) := fmul w t2 t1     -- 2^100 - 1
+  let (t3, w) := sqn w t2 100
+  let (t2, w) := fmul w t3 t2     -- 2^200 - 1
+  let (t2, w) := sqn w t2 50
+  let (t1, w) := fmul w t2 t1     -- 2^250 - 1
+  (⟨t1, z11⟩, w)
 
 /-- z^(p-2) = z^(2^255 - 21) -/
-def finv (z : Fe) : Fe := let c := chain z; fmul (sqn c.t250 5) c.z11
+def finv (w : UInt64) (z : Fe) : Fe × UInt64 :=
+  let (c, w) := chain w z
+  let (t, w) := sqn w c.t250 5
+  fmul w t c.z11
 /-- z^((p-5)/8) = z^(2^252 - 3) -/
-def fpow22523 (z : Fe) : Fe := let c := chain z; fmul (sqn c.t250 2) z
+def fpow22523 (w : UInt64) (z : Fe) : Fe × UInt64 :=
+  let (c, w) := chain w z
+  let (t, w) := sqn w c.t250 2
+  fmul w t z
 
 /-- canonical representative (fully reduced, limbs < 2^51), branch-free -/
 def freeze (a : Fe) : Fe :=
@@ -102,27 +109,37 @@ def geZero : Ge := ⟨feZero, feOne, feOne, feZero⟩
 def geBase : Ge := ⟨feBx, feBy, feOne, feBt⟩
 
 /-- RFC 8032 §5.1.4 addition (complete for a = -1) -/
-def geAdd (p q : Ge) : Ge :=
-  let a := fmul (fsub p.y p.x) (fsub q.y q.x)
-  let b := fmul (fadd p.y p.x) (fadd q.y q.x)
-  let c := fmul (fmul p.t feD2) q.t
-  let d := fmul (fadd p.z p.z) q.z
+def geAdd (w : UInt64) (p q : Ge) : Ge × UInt64 :=
+  let (a, w) := fmul w (fsub p.y p.x) (fsub q.y q.x)
+  let (b, w) := fmul w (fadd p.y p.x) (fadd q.y q.x)
+  let (t, w) := fmul w p.t feD2
+  let (c, w) := fmul w t q.t
+  let (d, w) := fmul w (fadd p.z p.z) q.z
   let e := fsub b a
   let f := fsub d c
   let g := fadd d c
   let h := fadd b a
-  ⟨fmul e f, fmul g h, fmul f g, fmul e h⟩
+  let (x, w) := fmul w e f
+  let (y, w) := fmul w g h
+  let (z, w) := fmul w f g
+  let (t, w) := fmul w e h
+  (⟨x, y, z, t⟩, w)
 
-def geDbl (p : Ge) : Ge :=
-  let a := fsq p.x
-  let b := fsq p.y
-  let c0 := fsq p.z
+def geDbl (w : UInt64) (p : Ge) : Ge × UInt64 :=
+  let (a, w) := fsq w p.x
+  let (b, w) := fsq w p.y
+  let (c0, w) := fsq w p.z
   let c := fadd c0 c0
   let h := fadd a b
-  let e := fsub h (fsq (fadd p.x p.y))
+  let (s, w) := fsq w (fadd p.x p.y)
+  let e := fsub h s
   let g := fsub a b
   let f := fadd c g
-  ⟨fmul e f, fmul g h, fmul f g, fmul e h⟩
+  let (x, w) := fmul w e f
+  let (y, w) := fmul w g h
+  let (z, w) := fmul w f g
+  let (t, w) := fmul w e h
+  (⟨x, y, z, t⟩, w)
 
 def geNeg (p : Ge) : Ge := ⟨fneg p.x, p.y, p.z, fneg p.t⟩
 
@@ -141,33 +158,34 @@ def bitAt (s0 s1 s2 s3 i : UInt64) : UInt64 :=
   (w >>> (i &&& 63)) &&& 1
 
 /-- [s]P, constant time in s: 256 doublings and 256 additions, masked select -/
-partial def ladder (s0 s1 s2 s3 : UInt64) (p acc : Ge) (i : UInt64) : Ge :=
-  if i == 0 then acc else
+partial def ladder (w : UInt64) (s0 s1 s2 s3 : UInt64) (p acc : Ge) (i : UInt64) : Ge × UInt64 :=
+  if i == 0 then (acc, w) else
     let j := i - 1
-    let acc := geDbl acc
-    let q := geAdd acc p
+    let (acc, w) := geDbl w acc
+    let (q, w) := geAdd w acc p
     let m : UInt64 := (0 : UInt64) - bitAt s0 s1 s2 s3 j
-    ladder s0 s1 s2 s3 p (geSel m q acc) j
+    ladder w s0 s1 s2 s3 p (geSel m q acc) j
 
-def scalarMulCT (s0 s1 s2 s3 : UInt64) (p : Ge) : Ge := ladder s0 s1 s2 s3 p geZero 256
+def scalarMulCT (w : UInt64) (s0 s1 s2 s3 : UInt64) (p : Ge) : Ge × UInt64 :=
+  ladder w s0 s1 s2 s3 p geZero 256
 
 /-- [s]B + [h]P, variable time (verification only: public inputs) -/
-partial def straus (s0 s1 s2 s3 h0 h1 h2 h3 : UInt64) (b p bp acc : Ge) (i : UInt64) : Ge :=
-  if i == 0 then acc else
+partial def straus (w : UInt64) (s0 s1 s2 s3 h0 h1 h2 h3 : UInt64) (b p bp acc : Ge) (i : UInt64) : Ge × UInt64 :=
+  if i == 0 then (acc, w) else
     let j := i - 1
-    let acc := geDbl acc
+    let (acc, w) := geDbl w acc
     let x := bitAt s0 s1 s2 s3 j
     let y := bitAt h0 h1 h2 h3 j
-    let acc := if x == 1 then (if y == 1 then geAdd acc bp else geAdd acc b)
-               else (if y == 1 then geAdd acc p else acc)
-    straus s0 s1 s2 s3 h0 h1 h2 h3 b p bp acc j
+    let (acc, w) := if x == 1 then (if y == 1 then geAdd w acc bp else geAdd w acc b)
+               else (if y == 1 then geAdd w acc p else (acc, w))
+    straus w s0 s1 s2 s3 h0 h1 h2 h3 b p bp acc j
 
-def geEncode (p : Ge) : W4 :=
-  let zi := finv p.z
-  let x := fmul p.x zi
-  let y := fmul p.y zi
-  let w := feToWords y
-  ⟨w.w0, w.w1, w.w2, w.w3 ||| (feParity x <<< 63)⟩
+def geEncode (w : UInt64) (p : Ge) : W4 × UInt64 :=
+  let (zi, w) := finv w p.z
+  let (x, w) := fmul w p.x zi
+  let (y, w) := fmul w p.y zi
+  let r := feToWords y
+  (⟨r.w0, r.w1, r.w2, r.w3 ||| (feParity x <<< 63)⟩, w)
 
 structure Dec where
   ok : UInt64
@@ -175,29 +193,37 @@ structure Dec where
 deriving Inhabited
 
 /-- RFC 8032 §5.1.3 decoding (variable time; public inputs only) -/
-def geDecode (w0 w1 w2 w3 : UInt64) : Dec :=
+def geDecode (w : UInt64) (w0 w1 w2 w3 : UInt64) : Dec × UInt64 :=
   let sign := w3 >>> 63
   let y3 := w3 &&& 0x7fffffffffffffff
   -- reject non-canonical y >= p
   let big := y3 == 0x7fffffffffffffff && w2 == 0xffffffffffffffff && w1 == 0xffffffffffffffff &&
              w0 >= 0xffffffffffffffed
-  if big then ⟨0, geZero⟩ else
+  if big then (⟨0, geZero⟩, w) else
   let y := feOfWords w0 w1 w2 y3
-  let y2 := fsq y
+  let (y2, w) := fsq w y
   let u := fsub y2 feOne
-  let v := fadd (fmul feD y2) feOne
-  let v3 := fmul (fsq v) v
-  let v7 := fmul (fsq v3) v
-  let x := fmul (fmul u v3) (fpow22523 (fmul u v7))
-  let vx2 := fmul v (fsq x)
+  let (dy2, w) := fmul w feD y2
+  let v := fadd dy2 feOne
+  let (v2, w) := fsq w v
+  let (v3, w) := fmul w v2 v
+  let (v6, w) := fsq w v3
+  let (v7, w) := fmul w v6 v
+  let (uv7, w) := fmul w u v7
+  let (pw, w) := fpow22523 w uv7
+  let (x1, w) := fmul w u v3
+  let (x, w) := fmul w x1 pw
+  let (xs, w) := fsq w x
+  let (vx2, w) := fmul w v xs
   let ok1 := feEq vx2 u
   let ok2 := feEq vx2 (fneg u)
-  if ok1 == 0 && ok2 == 0 then ⟨0, geZero⟩ else
-  let x := if ok1 == 1 then x else fmul x feSqrtM1
+  if ok1 == 0 && ok2 == 0 then (⟨0, geZero⟩, w) else
+  let (x, w) := if ok1 == 1 then (x, w) else fmul w x feSqrtM1
   let xz := feEq x feZero
-  if xz == 1 && sign == 1 then ⟨0, geZero⟩ else
+  if xz == 1 && sign == 1 then (⟨0, geZero⟩, w) else
   let x := if feParity x != sign then fneg x else x
-  ⟨1, ⟨x, y, feOne, fmul x y⟩⟩
+  let (t, w) := fmul w x y
+  (⟨1, ⟨x, y, feOne, t⟩⟩, w)
 
 -- ── scalars mod L = 2^252 + 27742317777372353535851937790883648493 ─────────
 def L0 : UInt64 := 0x5812631a5cf5d3ed
@@ -285,7 +311,9 @@ def publicKey (seed pk w : UInt64) : UInt64 :=
   let a1 := load64 (sc + 72) a0
   let a2 := load64 (sc + 80) a1
   let a3 := load64 (sc + 88) a2
-  store4 pk (geEncode (scalarMulCT a0 a1 a2 a3 geBase)) a3
+  let (g, t) := scalarMulCT a3 a0 a1 a2 a3 geBase
+  let (e, t) := geEncode t g
+  store4 pk e t
 
 /-- RFC 8032 §5.1.6 sign: 64-byte signature at `sig`. `buf` needs 64 + len bytes. -/
 def sign (seed pk msg len sig buf w : UInt64) : UInt64 :=
@@ -304,7 +332,9 @@ def sign (seed pk msg len sig buf w : UInt64) : UInt64 :=
   let h6 := load64 (sc + 176) h5
   let h7 := load64 (sc + 184) h6
   let r := reduce512 ⟨h0, h1, h2, h3, h4, h5, h6, h7⟩
-  let w := store4 sig (geEncode (scalarMulCT r.w0 r.w1 r.w2 r.w3 geBase)) h7
+  let (g, t) := scalarMulCT h7 r.w0 r.w1 r.w2 r.w3 geBase
+  let (e, t) := geEncode t g
+  let w := store4 sig e t
   -- k = SHA-512(R ‖ A ‖ M) mod L
   let k := hashToScalar buf sig pk msg len w
   let a0 := load64 (sc + 64) (after w k.w0)
@@ -330,19 +360,22 @@ def verify (pk msg len sig buf w : UInt64) : UInt64 :=
   let r2 := load64 (sig + 16) r1
   let r3 := load64 (sig + 24) r2
   if !(ltL s0 s1 s2 s3) then after r3 0 else
-  let dA := geDecode a0 a1 a2 a3
-  if dA.ok == 0 then after r3 0 else
-  let k := hashToScalar buf sig pk msg len r3
+  let (dA, t) := geDecode r3 a0 a1 a2 a3
+  if dA.ok == 0 then after t 0 else
+  let k := hashToScalar buf sig pk msg len t
   let na := geNeg dA.p
   let b := geBase
-  let q := straus s0 s1 s2 s3 k.w0 k.w1 k.w2 k.w3 b na (geAdd b na) geZero 256
-  let e := geEncode q
+  let (bp, t) := geAdd k.w0 b na
+  let (q, t) := straus t s0 s1 s2 s3 k.w0 k.w1 k.w2 k.w3 b na bp geZero 256
+  let (e, t) := geEncode t q
   let ok := e.w0 == r0 && e.w1 == r1 && e.w2 == r2 && e.w3 == r3
-  after (after r3 k.w0) (if ok then 1 else 0)
+  after t (if ok then 1 else 0)
 /-- 1 if [8]P is the identity (P has small order) -/
-def isSmallOrder (p : Ge) : UInt64 :=
-  let q := geDbl (geDbl (geDbl p))
-  feEq q.x feZero
+def isSmallOrder (w : UInt64) (p : Ge) : UInt64 × UInt64 :=
+  let (q, w) := geDbl w p
+  let (q, w) := geDbl w q
+  let (q, w) := geDbl w q
+  (feEq q.x feZero, w)
 
 /-- Strict verify (the rules of ed25519-dalek `verify_strict`, which Solana uses): RFC 8032
     verify plus rejection of small-order public keys A and small-order or undecodable R. -/
@@ -355,9 +388,11 @@ def verifyStrict (pk msg len sig buf w : UInt64) : UInt64 :=
   let r1 := load64 (sig + 8) r0
   let r2 := load64 (sig + 16) r1
   let r3 := load64 (sig + 24) r2
-  let dA := geDecode a0 a1 a2 a3
-  let dR := geDecode r0 r1 r2 r3
-  if dA.ok == 0 || dR.ok == 0 then after r3 0 else
-  if isSmallOrder dA.p == 1 || isSmallOrder dR.p == 1 then after r3 0 else
-  verify pk msg len sig buf r3
+  let (dA, t) := geDecode r3 a0 a1 a2 a3
+  let (dR, t) := geDecode t r0 r1 r2 r3
+  if dA.ok == 0 || dR.ok == 0 then after t 0 else
+  let (sA, t) := isSmallOrder t dA.p
+  let (sR, t) := isSmallOrder t dR.p
+  if sA == 1 || sR == 1 then after t 0 else
+  verify pk msg len sig buf t
 end Ed

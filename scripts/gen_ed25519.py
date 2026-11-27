@@ -47,8 +47,8 @@ def acc_lines(prefix, terms):
     n = len(terms) - 1
     return out, f"{prefix}lo{n}", f"{prefix}hi{n}"
 
-o("/-- field multiplication, 5x51 schoolbook with 128-bit column sums (branch-free) -/")
-o("def fmul (a b : Fe) : Fe :=")
+o("/-- field multiplication, scalar path: 5x51 schoolbook with 128-bit column sums (branch-free) -/")
+o("def fmulSc (a b : Fe) : Fe :=")
 o("  let a0 := a.l0\n  let a1 := a.l1\n  let a2 := a.l2\n  let a3 := a.l3\n  let a4 := a.l4")
 o("  let b0 := b.l0\n  let b1 := b.l1\n  let b2 := b.l2\n  let b3 := b.l3\n  let b4 := b.l4")
 for j in range(1, 5): o(f"  let s{j} := b{j} * 19")
@@ -73,7 +73,83 @@ o("  let r0 := r0 + 19 * k4")
 o("  let r1 := r1 + (r0 >>> 51)")
 o("  let r0 := r0 &&& M51")
 o("  ⟨r0, r1, r2, r3, r4⟩\n")
-o("def fsq (a : Fe) : Fe := fmul a a\n")
+
+# ── AVX-512-IFMA field multiplication (emitted) ──────────────────────────────
+# Column sums via vpmadd52lo/hi with UNSCALED operands only (madd52 truncates its
+# operands to 52 bits, so the 19x wrap factor must NOT be pre-applied to a window:
+# 19*b_i overflows 52 bits for large b_i). One sliding window over
+# U = [b0..b4, b0..b4, b0..b2]: for multiplier limb j the window at U[5-j] has
+# lane i = b_{(i-j) mod 5}; a cached mask vector (lanes i < j set) splits it into
+# the direct part (vandnz) and the wrap part (vandz), accumulated separately;
+# the scalar phase folds column = D + 19*W. acc_lo/acc_hi hold each column sum
+# split at bit 52 (each < 2^55 / 2^53, no accumulator overflow); the carry chain
+# is the split-at-52 analogue of the scalar one (k_i = (x_i >>> 51) + (y_i <<< 1)).
+# Scratch layout (base sc): a: +0..40   U: +64..168   accD lo/hi: +896/+960
+#   accW lo/hi: +1024/+1088.  Wrap masks cached once per process at globals+45056
+#   (5 x 64 B, ready marker at +320) — same pattern as the Cpu feature cache.
+o("/-- one-time builder for the fmulV wrap masks at globals+45056 (marker 45057 at +320) -/")
+o("def fmulMasks (mk w : UInt64) : UInt64 :=")
+for j in range(5):
+    for i in range(8):
+        v = '0xffffffffffffffff' if i < j else '0'
+        o(f"  let w := store64 (mk + {64*j+8*i}) {v} w")
+o("  store64 (mk + 320) 45057 w\n")
+o("/- field multiplication, AVX-512-IFMA path: sliding-window column sums from")
+o("   vpmadd52lo/hi over zmm lanes (lane i = column i), direct/wrap split by mask,")
+o("   19x folded in the scalar split-at-52 carry chain. -/")
+o("/-- fmulV body; the scratch address arrives as a parameter (stable home: a let-bound")
+o("    globals-plus-N base register can be recycled between intrinsics, see sha256ni). -/")
+o("def fmulVAux (a b : Fe) (sc mk w : UInt64) : Fe \u00d7 UInt64 :=")
+o("  let mkr := load64 (mk + 320) w")
+o("  let w := if mkr == 45057 then w else fmulMasks mk mkr")
+for i in range(5):
+    o(f'  let w := store64 (sc + {8*i}) a.l{i} w')
+USEQ = ['b.l0', 'b.l1', 'b.l2', 'b.l3', 'b.l4', 'b.l0', 'b.l1', 'b.l2', 'b.l3', 'b.l4', 'b.l0', 'b.l1', 'b.l2']
+for i, v in enumerate(USEQ):
+    o(f'  let w := store64 (sc + {64+8*i}) {v} w')
+o("  let w := vxorz 14 14 14 w")
+o("  let w := vxorz 15 15 15 w")
+o("  let w := vxorz 10 10 10 w")
+o("  let w := vxorz 11 11 11 w")
+for j in range(5):
+    o(f"  let w := vbcast64z 13 (sc + {8*j}) w")
+    o(f"  let w := vload512 12 (sc + {64+8*(5-j)}) w")
+    o(f"  let w := vload512 9 (mk + {64*j}) w")
+    o("  let w := vandz 8 9 12 w")
+    o("  let w := vmadd52lo 10 13 8 w")
+    o("  let w := vmadd52hi 11 13 8 w")
+    o("  let w := vandnz 8 9 12 w")
+    o("  let w := vmadd52lo 14 13 8 w")
+    o("  let w := vmadd52hi 15 13 8 w")
+o("  let w := vstore512 14 (sc + 896) w")
+o("  let w := vstore512 15 (sc + 960) w")
+o("  let w := vstore512 10 (sc + 1024) w")
+o("  let w := vstore512 11 (sc + 1088) w")
+prev = 'w'
+for i in range(5):
+    for nm, off in (('ld', 896), ('hd', 960), ('lw', 1024), ('hw', 1088)):
+        o(f"  let {nm}{i} := load64 (sc + {off+8*i}) {prev}")
+        prev = f'{nm}{i}'
+for i in range(5):
+    o(f"  let c{i} := ld{i} + 19 * lw{i}")
+    o(f"  let d{i} := hd{i} + 19 * hw{i}")
+o("  let r0 := c0 &&& M51")
+o("  let k0 := (c0 >>> 51) + (d0 <<< 1)")
+for i in range(1, 5):
+    o(f"  let x{i} := c{i} + k{i-1}")
+    o(f"  let y{i} := d{i} + ((c{i} &&& k{i-1}) ||| ((c{i} ||| k{i-1}) &&& ~~~x{i})) >>> 63")
+    o(f"  let r{i} := x{i} &&& M51")
+    o(f"  let k{i} := (x{i} >>> 51) + (y{i} <<< 1)")
+o("  let r0 := r0 + 19 * k4")
+o("  let r1 := r1 + (r0 >>> 51)")
+o("  let r0 := r0 &&& M51")
+o("  (\u27e8r0, r1, r2, r3, r4\u27e9, hw4)\n")
+o("/-- field multiplication, AVX-512-IFMA path (scratch at globals+26624) -/")
+o("def fmulV (w : UInt64) (a b : Fe) : Fe \u00d7 UInt64 := fmulVAux a b (globals w + 26624) (globals w + 45056) w")
+o("")
+o("/-- field multiplication: AVX-512-IFMA when the CPU offers it, scalar otherwise -/")
+o("def fmul (w : UInt64) (a b : Fe) : Fe \u00d7 UInt64 :=\n  let f := Cpu.hasIfma w\n  if f == 1 then fmulV f a b else (fmulSc a b, f)\n")
+o("def fsq (w : UInt64) (a : Fe) : Fe \u00d7 UInt64 := fmul w a a\n")
 for name, v in [("feD", d), ("feD2", 2 * d % p), ("feSqrtM1", sqrtm1), ("feBx", Bx), ("feBy", By), ("feBt", Bx * By % p)]:
     o(f"def {name} : Fe := ⟨{', '.join(hex(x) for x in limbs(v))}⟩")
 o("def feZero : Fe := ⟨0, 0, 0, 0, 0⟩\ndef feOne : Fe := ⟨1, 0, 0, 0, 0⟩\n")

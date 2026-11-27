@@ -39,8 +39,8 @@ def fadd (a b : Fe) : Fe := fcarry (a.l0 + b.l0) (a.l1 + b.l1) (a.l2 + b.l2) (a.
 /-- a - b + 2p, then weak reduction -/
 def fsub (a b : Fe) : Fe := fcarry (a.l0 + 0xfffffffffffda - b.l0) (a.l1 + 0xffffffffffffe - b.l1) (a.l2 + 0xffffffffffffe - b.l2) (a.l3 + 0xffffffffffffe - b.l3) (a.l4 + 0xffffffffffffe - b.l4)
 
-/-- field multiplication, 5x51 schoolbook with 128-bit column sums (branch-free) -/
-def fmul (a b : Fe) : Fe :=
+/-- field multiplication, scalar path: 5x51 schoolbook with 128-bit column sums (branch-free) -/
+def fmulSc (a b : Fe) : Fe :=
   let a0 := a.l0
   let a1 := a.l1
   let a2 := a.l2
@@ -168,7 +168,191 @@ def fmul (a b : Fe) : Fe :=
   let r0 := r0 &&& M51
   ⟨r0, r1, r2, r3, r4⟩
 
-def fsq (a : Fe) : Fe := fmul a a
+/-- one-time builder for the fmulV wrap masks at globals+45056 (marker 45057 at +320) -/
+def fmulMasks (mk w : UInt64) : UInt64 :=
+  let w := store64 (mk + 0) 0 w
+  let w := store64 (mk + 8) 0 w
+  let w := store64 (mk + 16) 0 w
+  let w := store64 (mk + 24) 0 w
+  let w := store64 (mk + 32) 0 w
+  let w := store64 (mk + 40) 0 w
+  let w := store64 (mk + 48) 0 w
+  let w := store64 (mk + 56) 0 w
+  let w := store64 (mk + 64) 0xffffffffffffffff w
+  let w := store64 (mk + 72) 0 w
+  let w := store64 (mk + 80) 0 w
+  let w := store64 (mk + 88) 0 w
+  let w := store64 (mk + 96) 0 w
+  let w := store64 (mk + 104) 0 w
+  let w := store64 (mk + 112) 0 w
+  let w := store64 (mk + 120) 0 w
+  let w := store64 (mk + 128) 0xffffffffffffffff w
+  let w := store64 (mk + 136) 0xffffffffffffffff w
+  let w := store64 (mk + 144) 0 w
+  let w := store64 (mk + 152) 0 w
+  let w := store64 (mk + 160) 0 w
+  let w := store64 (mk + 168) 0 w
+  let w := store64 (mk + 176) 0 w
+  let w := store64 (mk + 184) 0 w
+  let w := store64 (mk + 192) 0xffffffffffffffff w
+  let w := store64 (mk + 200) 0xffffffffffffffff w
+  let w := store64 (mk + 208) 0xffffffffffffffff w
+  let w := store64 (mk + 216) 0 w
+  let w := store64 (mk + 224) 0 w
+  let w := store64 (mk + 232) 0 w
+  let w := store64 (mk + 240) 0 w
+  let w := store64 (mk + 248) 0 w
+  let w := store64 (mk + 256) 0xffffffffffffffff w
+  let w := store64 (mk + 264) 0xffffffffffffffff w
+  let w := store64 (mk + 272) 0xffffffffffffffff w
+  let w := store64 (mk + 280) 0xffffffffffffffff w
+  let w := store64 (mk + 288) 0 w
+  let w := store64 (mk + 296) 0 w
+  let w := store64 (mk + 304) 0 w
+  let w := store64 (mk + 312) 0 w
+  store64 (mk + 320) 45057 w
+
+/- field multiplication, AVX-512-IFMA path: sliding-window column sums from
+   vpmadd52lo/hi over zmm lanes (lane i = column i), direct/wrap split by mask,
+   19x folded in the scalar split-at-52 carry chain. -/
+/-- fmulV body; the scratch address arrives as a parameter (stable home: a let-bound
+    globals-plus-N base register can be recycled between intrinsics, see sha256ni). -/
+def fmulVAux (a b : Fe) (sc mk w : UInt64) : Fe × UInt64 :=
+  let mkr := load64 (mk + 320) w
+  let w := if mkr == 45057 then w else fmulMasks mk mkr
+  let w := store64 (sc + 0) a.l0 w
+  let w := store64 (sc + 8) a.l1 w
+  let w := store64 (sc + 16) a.l2 w
+  let w := store64 (sc + 24) a.l3 w
+  let w := store64 (sc + 32) a.l4 w
+  let w := store64 (sc + 64) b.l0 w
+  let w := store64 (sc + 72) b.l1 w
+  let w := store64 (sc + 80) b.l2 w
+  let w := store64 (sc + 88) b.l3 w
+  let w := store64 (sc + 96) b.l4 w
+  let w := store64 (sc + 104) b.l0 w
+  let w := store64 (sc + 112) b.l1 w
+  let w := store64 (sc + 120) b.l2 w
+  let w := store64 (sc + 128) b.l3 w
+  let w := store64 (sc + 136) b.l4 w
+  let w := store64 (sc + 144) b.l0 w
+  let w := store64 (sc + 152) b.l1 w
+  let w := store64 (sc + 160) b.l2 w
+  let w := vxorz 14 14 14 w
+  let w := vxorz 15 15 15 w
+  let w := vxorz 10 10 10 w
+  let w := vxorz 11 11 11 w
+  let w := vbcast64z 13 (sc + 0) w
+  let w := vload512 12 (sc + 104) w
+  let w := vload512 9 (mk + 0) w
+  let w := vandz 8 9 12 w
+  let w := vmadd52lo 10 13 8 w
+  let w := vmadd52hi 11 13 8 w
+  let w := vandnz 8 9 12 w
+  let w := vmadd52lo 14 13 8 w
+  let w := vmadd52hi 15 13 8 w
+  let w := vbcast64z 13 (sc + 8) w
+  let w := vload512 12 (sc + 96) w
+  let w := vload512 9 (mk + 64) w
+  let w := vandz 8 9 12 w
+  let w := vmadd52lo 10 13 8 w
+  let w := vmadd52hi 11 13 8 w
+  let w := vandnz 8 9 12 w
+  let w := vmadd52lo 14 13 8 w
+  let w := vmadd52hi 15 13 8 w
+  let w := vbcast64z 13 (sc + 16) w
+  let w := vload512 12 (sc + 88) w
+  let w := vload512 9 (mk + 128) w
+  let w := vandz 8 9 12 w
+  let w := vmadd52lo 10 13 8 w
+  let w := vmadd52hi 11 13 8 w
+  let w := vandnz 8 9 12 w
+  let w := vmadd52lo 14 13 8 w
+  let w := vmadd52hi 15 13 8 w
+  let w := vbcast64z 13 (sc + 24) w
+  let w := vload512 12 (sc + 80) w
+  let w := vload512 9 (mk + 192) w
+  let w := vandz 8 9 12 w
+  let w := vmadd52lo 10 13 8 w
+  let w := vmadd52hi 11 13 8 w
+  let w := vandnz 8 9 12 w
+  let w := vmadd52lo 14 13 8 w
+  let w := vmadd52hi 15 13 8 w
+  let w := vbcast64z 13 (sc + 32) w
+  let w := vload512 12 (sc + 72) w
+  let w := vload512 9 (mk + 256) w
+  let w := vandz 8 9 12 w
+  let w := vmadd52lo 10 13 8 w
+  let w := vmadd52hi 11 13 8 w
+  let w := vandnz 8 9 12 w
+  let w := vmadd52lo 14 13 8 w
+  let w := vmadd52hi 15 13 8 w
+  let w := vstore512 14 (sc + 896) w
+  let w := vstore512 15 (sc + 960) w
+  let w := vstore512 10 (sc + 1024) w
+  let w := vstore512 11 (sc + 1088) w
+  let ld0 := load64 (sc + 896) w
+  let hd0 := load64 (sc + 960) ld0
+  let lw0 := load64 (sc + 1024) hd0
+  let hw0 := load64 (sc + 1088) lw0
+  let ld1 := load64 (sc + 904) hw0
+  let hd1 := load64 (sc + 968) ld1
+  let lw1 := load64 (sc + 1032) hd1
+  let hw1 := load64 (sc + 1096) lw1
+  let ld2 := load64 (sc + 912) hw1
+  let hd2 := load64 (sc + 976) ld2
+  let lw2 := load64 (sc + 1040) hd2
+  let hw2 := load64 (sc + 1104) lw2
+  let ld3 := load64 (sc + 920) hw2
+  let hd3 := load64 (sc + 984) ld3
+  let lw3 := load64 (sc + 1048) hd3
+  let hw3 := load64 (sc + 1112) lw3
+  let ld4 := load64 (sc + 928) hw3
+  let hd4 := load64 (sc + 992) ld4
+  let lw4 := load64 (sc + 1056) hd4
+  let hw4 := load64 (sc + 1120) lw4
+  let c0 := ld0 + 19 * lw0
+  let d0 := hd0 + 19 * hw0
+  let c1 := ld1 + 19 * lw1
+  let d1 := hd1 + 19 * hw1
+  let c2 := ld2 + 19 * lw2
+  let d2 := hd2 + 19 * hw2
+  let c3 := ld3 + 19 * lw3
+  let d3 := hd3 + 19 * hw3
+  let c4 := ld4 + 19 * lw4
+  let d4 := hd4 + 19 * hw4
+  let r0 := c0 &&& M51
+  let k0 := (c0 >>> 51) + (d0 <<< 1)
+  let x1 := c1 + k0
+  let y1 := d1 + ((c1 &&& k0) ||| ((c1 ||| k0) &&& ~~~x1)) >>> 63
+  let r1 := x1 &&& M51
+  let k1 := (x1 >>> 51) + (y1 <<< 1)
+  let x2 := c2 + k1
+  let y2 := d2 + ((c2 &&& k1) ||| ((c2 ||| k1) &&& ~~~x2)) >>> 63
+  let r2 := x2 &&& M51
+  let k2 := (x2 >>> 51) + (y2 <<< 1)
+  let x3 := c3 + k2
+  let y3 := d3 + ((c3 &&& k2) ||| ((c3 ||| k2) &&& ~~~x3)) >>> 63
+  let r3 := x3 &&& M51
+  let k3 := (x3 >>> 51) + (y3 <<< 1)
+  let x4 := c4 + k3
+  let y4 := d4 + ((c4 &&& k3) ||| ((c4 ||| k3) &&& ~~~x4)) >>> 63
+  let r4 := x4 &&& M51
+  let k4 := (x4 >>> 51) + (y4 <<< 1)
+  let r0 := r0 + 19 * k4
+  let r1 := r1 + (r0 >>> 51)
+  let r0 := r0 &&& M51
+  (⟨r0, r1, r2, r3, r4⟩, hw4)
+
+/-- field multiplication, AVX-512-IFMA path (scratch at globals+26624) -/
+def fmulV (w : UInt64) (a b : Fe) : Fe × UInt64 := fmulVAux a b (globals w + 26624) (globals w + 45056) w
+
+/-- field multiplication: AVX-512-IFMA when the CPU offers it, scalar otherwise -/
+def fmul (w : UInt64) (a b : Fe) : Fe × UInt64 :=
+  let f := Cpu.hasIfma w
+  if f == 1 then fmulV f a b else (fmulSc a b, f)
+
+def fsq (w : UInt64) (a : Fe) : Fe × UInt64 := fmul w a a
 
 def feD : Fe := ⟨0x34dca135978a3, 0x1a8283b156ebd, 0x5e7a26001c029, 0x739c663a03cbb, 0x52036cee2b6ff⟩
 def feD2 : Fe := ⟨0x69b9426b2f159, 0x35050762add7a, 0x3cf44c0038052, 0x6738cc7407977, 0x2406d9dc56dff⟩
