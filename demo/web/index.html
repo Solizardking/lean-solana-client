@@ -121,7 +121,7 @@ footer .tag2{font:400 22px var(--serif);color:var(--fg);margin-bottom:6px}footer
  <div class="stat"><div class="k">futex stream · ns/msg</div><div class="v"><span id="t_futex">—</span></div><div class="sub" id="t_futex_sub">lsc vs C, same session</div></div>
 </div>
 
-<div class="section" id="gossip"><div class="lab">P3 · live mainnet gossip</div><h2>The firehose</h2><span>a theorem prover is verifying mainnet gossip signatures right now — the repo's own gossip client (pure Lean, compiled by lsc) holds an ephemeral identity, sends signed PullRequests and verifies <b>every</b> record it receives with the repo's own ed25519. Watch.</span></div>
+<div class="section" id="gossip"><div class="lab">P3 · live mainnet gossip</div><h2>The firehose</h2><span>the repo's own gossip client (pure Lean, compiled by lsc) holds an ephemeral identity, sends signed PullRequests to mainnet entrypoints and verifies <b>every</b> record it receives with the repo's own ed25519. The status below is whatever the network actually says — when it flows, this is a theorem prover verifying mainnet signatures live; when it doesn't, the page says why.</span></div>
 <div class="card">
  <div class="now" id="gossipnow">connecting to the gossip client…</div>
  <div class="big">
@@ -266,8 +266,8 @@ function renderGossip(){
   $('t_gossip_sub').innerHTML=`at <b>${fmt(g.verified_per_s,1)}</b> verified/s · <b>${g.nodes}</b> nodes seen · bad <b style="color:${g.cum_bad?'var(--bad)':'var(--ok)'}">${g.cum_bad}</b>`;
   $('gossipnow').innerHTML=`<span style="color:var(--ok)">● LIVE</span> · cluster <b>${g.cluster}</b> · entrypoint <span class="mono">${g.entrypoint||'—'}</span> · run t=${g.t_s}s · session uptime counts every verified signature — no sampling shortcuts`;
  }else if(g.status==='no-inbound'){
-  $('gossipnow').innerHTML=`<span style="color:var(--warn)">● NO INBOUND UDP ON THIS HOST</span> · the client has sent <b>${g.pulls}</b> signed PullRequests to the ${g.cluster} entrypoint and received <b>0 packets</b> back${g.udp_probe?` — and the control probe agrees: a plain DNS query to 1.1.1.1:53 over UDP also got ${g.udp_probe.reply?'a reply (so UDP works; the silence is gossip-specific)':'no reply'}, so this host's network drops inbound UDP, the same wall the dev sandbox hit (PHASE3-GOSSIP.md)`:''}. The counters stay at zero rather than being simulated. A UDP-capable host is the only missing piece.`;
-  $('t_gossip_sub').textContent='no inbound UDP on this host — see the firehose section';
+  $('gossipnow').innerHTML=`<span style="color:var(--warn)">● ENTRYPOINT GATE: NO PACKETS BACK</span> · the client has sent <b>${g.pulls}</b> signed PullRequests to the ${g.cluster} entrypoint and received <b>0 packets</b> back${g.udp_probe&&g.udp_probe.reply?` — while the control probe proves this host's UDP works fine (a DNS query to 1.1.1.1:53 got a ${g.udp_probe.bytes} B reply in ${g.udp_probe.ms} ms)`:''}. The silence is Agave's reachability gate, not the network: before answering an unstaked pull, an entrypoint verifies the caller's <i>advertised</i> gossip address and pings it — this client advertises 0.0.0.0 (unroutable, dropped), and a container behind NAT cannot receive that gate ping at a public address anyway. Gossip assumes a host with a public IP; that host is the one missing piece (full evidence: PHASE3-GOSSIP.md). The counters stay at zero rather than being simulated.`;
+  $('t_gossip_sub').textContent='blocked at the entrypoint reachability gate — see the firehose section';
  }else if(g.status==='missing'||g.status==='disabled'){
   $('gossipnow').innerHTML=`gossip client is not running on this host (status: ${g.status}). Run <span class="mono">./demo/run.sh</span> where <span class="mono">out/gossip</span> is built to see it locally.`;
  }else{

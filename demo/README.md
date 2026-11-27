@@ -38,10 +38,16 @@ constant, and says which source won on its own status output.
 Outcomes are reported honestly, by the binary's counters:
 
 - `pkts > 0` → status **live**: PullResponses are arriving and being verified.
-- pulls climbing, `pkts = 0` after 20 s → status **no-inbound**: sends leave
-  but this host's network drops inbound UDP (the dev sandbox hit exactly
-  this — PHASE3-GOSSIP.md). The page displays that verdict and the counters
-  stay at zero; nothing is replayed, seeded or simulated.
+- pulls climbing, `pkts = 0` after 20 s → status **no-inbound**: no gossip
+  packets are coming back. The supervisor's UDP DNS control probe
+  (1.1.1.1:53, published in the same snapshot) separates the two causes that
+  look identical in the counters: a host whose UDP return path is dead (the
+  dev sandbox — probe gets nothing) vs. Agave's reachability gate (Railway —
+  probe replies in ~9 ms, but the entrypoint drops unstaked pulls whose
+  advertised gossip address is unroutable and pings that address before
+  answering; a NAT'd container fails both halves). The page displays the
+  verdict and the counters stay at zero; nothing is replayed, seeded or
+  simulated. Full evidence: PHASE3-GOSSIP.md, Nov 27 addendum.
 
 Flags: `--no-gossip` / `DEMO_GOSSIP=off`, `--gossip-cluster mainnet|devnet`,
 `--gossip-dur` (per-run seconds before the supervisor restarts the binary;

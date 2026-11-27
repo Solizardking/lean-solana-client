@@ -180,8 +180,12 @@ def publish(ev):
 # long-lived child: signed PullRequests to a mainnet entrypoint, every inbound
 # CrdsValue signature verified by the repo's own ed25519. The supervisor only
 # parses the binary's own status lines — counters are never synthesized here.
-# If the host has no UDP return path the binary still sends pulls and receives
-# nothing; the snapshot says so (status "no-inbound") instead of faking flow.
+# If no gossip packets come back the snapshot says so (status "no-inbound")
+# instead of faking flow — and the supervisor's UDP DNS control probe
+# (udp_dns_probe) separates "this host's UDP is dead" from "the entrypoint's
+# reachability gate dropped us", which look identical in the counters alone.
+# On Railway the probe replies fine; the gate is Agave's verify_gossip_addr
+# (advertised-address check + ping) — see PHASE3-GOSSIP.md, Nov 27 addendum.
 GOSSIP_BIN = os.path.join(OUT, "gossip")
 GOSSIP = dict(enabled=not args.no_gossip, status="disabled" if args.no_gossip else "starting",
               cluster=args.gossip_cluster, entrypoint=None, entrypoint_source=None,

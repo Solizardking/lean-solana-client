@@ -91,10 +91,75 @@ remains **unproven** until run on such a host.
   `resolveEntrypoint`).
 - `rec` is a reserved word; don't name a counter that.
 
+## Addendum (Nov 27, 2026): the firehose probe — Railway is not the wall; the reachability gate is
+
+The gossip client now ships in the live demo (`demo/bin/gossip`, supervised
+by `demo/server.py`; see demo/README.md) and has run against mainnet from
+the Railway demo container. Result: **still zero inbound gossip packets —
+but the reason is now identified, and it is not the host's UDP.**
+
+Measured on Railway (AMD EPYC 9655, 2 vCPUs, kernel 6.18.60-railway;
+raw snapshots in `evidence/gossip_railway_probe.txt`):
+
+- The supervisor resolves `entrypoint.mainnet-beta.solana.com` over
+  DNS-over-HTTPS (single A record: 34.83.231.102) and passes it as `ip=`.
+- The client runs stably (no restarts) and keeps sending: **257 signed
+  PullRequests in 773 s, `pkts=0` throughout** — the same shape as the
+  sandbox runs, on a completely different network.
+- A network-layer control probe built into the supervisor — one raw DNS
+  query to 1.1.1.1:53 over UDP from an ephemeral port — **got a 114-byte
+  reply in 9 ms**. Inbound UDP replies reach the Railway container fine.
+  (In the dev sandbox the same probe fails instantly with EPERM, matching
+  the environment section above. The two zeros are different zeros.)
+
+So why silence? Reading Agave v2.0.14's gossip source (fetched for this
+addendum) answers it. Before a pull is answered, the caller's ContactInfo
+passes `verify_gossip_addr` (`gossip/src/cluster_info.rs`): for any caller
+below `MIN_STAKE_FOR_GOSSIP`, the entrypoint takes the caller's
+**advertised** gossip address, requires `socket_addr_space.check(addr)`
+(a routable public address on mainnet), sends a Ping **to that advertised
+address**, and drops the pull until a Pong comes back. Only then does
+`check_pull_request` (which pings the packet's source address) and
+`handle_pull_requests` (which does send PullResponses to the source
+address) get to run.
+
+Our client advertises **0.0.0.0** (`buildPull` in `prog/gossip/wire.lean`
+— a deliberate v1 choice that loopback cannot catch: on loopback the peer
+is ourselves). 0.0.0.0 fails the routability check, so every pull is
+dropped before any Ping is generated — consistent with `pkts=0` (we never
+even see a Ping) on both hosts. And the second half of the gate is
+structural: the verification Ping goes to the *advertised* address, so a
+client behind NAT (every container host we have) cannot pass it even with
+a routable address advertised, because nothing forwards unsolicited
+inbound UDP to the container's bind port. Gossip's reachability model
+assumes what validators have: a host with its own public IP.
+
+**What unblocks the firehose, exactly:**
+
+1. A host with a public IPv4 (or a UDP port forwarded to it) that can
+   receive unsolicited UDP on the gossip bind port — a small VPS is the
+   canonical shape. No such host is currently in our infrastructure:
+   the dev VM's egress is a TCP proxy with seccomp-filtered UDP, Railway
+   is NAT'd, and Fly (no token on the VM) sells UDP via a dedicated IPv4.
+   Nothing was purchased for this probe.
+2. A one-flag client change to advertise that host's public IP in the
+   PullRequest ContactInfo (`buildPull` already takes the address as a
+   parameter; the supervisor already learns the egress IP over HTTPS and
+   can pass it). Deliberately **not** landed here: it is unobservable on
+   every host we can run today, and it should land together with the host
+   so the full gate (Ping → Pong → PullResponse → verified counters) is
+   validated end-to-end in one step.
+
+Until then the demo page shows the honest state: pulls climbing, verified
+at zero, the probe result next to it, and this explanation — the firehose
+plumbing (supervisor, SSE counters, page) is live and waiting on a host,
+not on code.
+
 ## What's left
 
 - **Live verification on an unrestricted host** (the headline run:
-  records verified against real devnet/mainnet traffic, bad=0).
+  records verified against real devnet/mainnet traffic, bad=0) — blocked
+  on the host + advertise-flag step specified in the addendum above.
 - PushMessage-driven peer discovery is parsed and verified, but pull
   targets beyond the entrypoint only come from ContactInfo gossip
   addresses — with no inbound traffic in this sandbox the pool never
