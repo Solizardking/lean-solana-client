@@ -66,6 +66,8 @@ Facts that shape the MVP:
 
 A custom emitter (path b) is what would let you emit SIMD/`mulx` for marked functions. That is the strongest *technical* argument for writing your own backend instead of reusing `EmitC`.
 
+*Resolved Nov 27, 2026: path b is what happened. SIMD became compiler intrinsics in `lsc` (VEX/EVEX encoders in `Lsc/X64.lean`), selected at runtime by CPUID dispatch (`Cpu` in `rt/Intrinsics.lean`, XCR0-gated) — no stubs, no FFI. SHA-256 gained a SHA-NI path (≈590–620 MB/s on the live demo host vs ≈103–115 scalar, ≈5.4×; openssl still ≈3.2× ahead), ed25519's field multiply an AVX-512-IFMA path (limb-exact against the scalar multiply; single-op verify at parity-to-behind — batched verification is the follow-up that should make it pay), and AES-128-GCM a VAES wide-CTR path (≈+16%, GHASH still 128-bit serial). SHA-512 stays scalar: Zen 5 exposes no SHA-512 extension. Numbers and raw transcripts: PHASE1.md's SIMD section and `evidence/simd/`.*
+
 ## Architecture sketch (MVP = tier A)
 
 ```

@@ -18,7 +18,7 @@ wrappers in `prog/gossip/net.lean`.
 |---|---|---|
 | UDP + DNS primitives | `prog/gossip/net.lean` | sockaddr_in codec, connected/unconnected send/recv, poll (single + array), getrandom, minimal DNS A query over UDP with compression-pointer parsing |
 | Gossip wire codec | `prog/gossip/wire.lean` | bincode Protocol + CrdsValue/CrdsData: byte-exact sizers for LegacyContactInfo, Vote (incl. legacy tx), LowestSlot, LegacySnapshotHashes, AccountsHashes, EpochSlots, LegacyVersion, Version, NodeInstance, SnapshotHashes, ContactInfo; unimplemented variants (DuplicateShred, Restart*) fail the packet closed as malformed |
-| The client | `prog/gossip/gossip.lean` | ephemeral ed25519 identity from getrandom (nothing persisted), signed PullRequests, every CrdsValue signature verified with the repo's own ed25519, Ping → Pong, distinct-node census from ContactInfo, status line every 5 s, bounded run (`dur=NN`, `mainnet`, `ip=A.B.C.D`, `loopback`) |
+| The client | `prog/gossip/gossip.lean` | ephemeral ed25519 identity from getrandom (nothing persisted), signed PullRequests, every CrdsValue signature verified with the repo's own ed25519, Ping → Pong, distinct-node census from ContactInfo, status line every 5 s, bounded run (`dur=NN`, `mainnet`, `ip=A.B.C.D`, `loopback`). Signature verification runs on the runtime-dispatched ed25519 (AVX-512-IFMA field multiply where CPUID allows, scalar fallback otherwise — PHASE1.md's SIMD section) |
 | Vectors | `tests/gossip/vectors.lean`, `tests/gossip/expected.lean` | hand-computed bytes constructed independently in `scripts/gen_gossip_expected.py` |
 | Test runner | `tests/run_gossip.sh` | vectors + syscall probe + loopback |
 

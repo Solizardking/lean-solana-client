@@ -14,7 +14,7 @@ docker build -f demo/Dockerfile .   # cloud image (Railway): prebuilt ELFs from 
 
 - **ring lane** — futex ping-pong + streaming, lsc vs gcc -O2 C (see the page
   caveats for the cached-index story).
-- **crypto lane** — SHA-256/512, ed25519 verify/sign, lsc vs openssl/libsodium.
+- **crypto lane** — SHA-256 (scalar, AVX2 8-way and SHA-NI rows side by side), SHA-512, ed25519 verify/sign, lsc vs openssl/libsodium. The page header shows the SIMD feature set probed from the real lsc binary at runtime (CPUID + XCR0), not hardcoded text.
 - **gossip lane** — the Phase-3 gossip client (`prog/gossip/gossip.lean`,
   shipped prebuilt as `demo/bin/gossip`) run as a long-lived child against
   **mainnet**: ephemeral ed25519 identity, signed PullRequests, every inbound

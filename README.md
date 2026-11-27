@@ -1,6 +1,6 @@
 # lean-solana-client
 
-**A Solana client in pure Lean 4, compiled by its own dependency-free Lean ⇒ x86-64 compiler (`lsc`), with raw futex IPC.**
+**A Solana client in pure Lean 4, compiled by its own dependency-free Lean ⇒ x86-64 compiler (`lsc`), with raw futex IPC and runtime-dispatched SIMD crypto (SHA-NI, AVX-512-IFMA, VAES — probed by CPUID, scalar fallbacks kept).**
 
 > “A lean Solana client would be easy to build if you build your own no-dependencies Lean ⇒ machine compiler and just use a raw low-level futex for IPC.”
 >
@@ -14,7 +14,7 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 |---|---|---|
 | **P0** | Own backend: Lean IR → x86-64 → static ELF, tiny Lean runtime, futex SPSC ring ping-pong | ✅ done ([PHASE0.md](PHASE0.md)) |
 | **P0.5** | Effect checker, register allocation, inlining, closures, Array/ByteArray, W^X ELF, IPC within ~1.1–1.3× of C latency (behind cached-index C on busy streaming) | ✅ done ([PHASE05.md](PHASE05.md)) |
-| **P1** | SHA-256 / SHA-512 / ed25519 on ByteArray, SIMD intrinsics, crypto benchmarks | ✅ done: correct, slower than tuned C ([PHASE1.md](PHASE1.md)) |
+| **P1** | SHA-256 / SHA-512 / ed25519 on ByteArray, SIMD intrinsics, crypto benchmarks | ✅ done: correct; scalar paths slower than tuned C, and runtime-dispatched SIMD landed Nov 27 — SHA-NI SHA-256, AVX-512-IFMA ed25519 field multiply, VAES AES-128-GCM ([PHASE1.md](PHASE1.md)) |
 | **P2** | QUIC + TLS 1.3 client (AES-128-GCM, X25519, HKDF, key update) and a TPU client: a Lean-signed transfer lands on a local agave TPU | ✅ done: RFC 9001 A.1–A.3 byte-exact; interop with aioquic, quinn and agave; ~7.8× behind quinn on throughput ([PHASE2.md](PHASE2.md)) |
 | **P3** | Gossip, shreds, erasure coding | ⏳ in progress: **gossip client v1 done** ([PHASE3-GOSSIP.md](PHASE3-GOSSIP.md)); shreds + erasure pending |
 | P4 | Replay, SVM, accounts DB | ⏳ pending |
@@ -189,7 +189,7 @@ Effectful intrinsics take and return a `UInt64` sequencing token, and the effect
 
 ## Supported / unsupported
 
-**Supported:** `UInt8/16/32/64`, `USize`, `Bool`, small `Nat` (tagged, < 2^62), structures and inductives (ctor/proj/sproj/case), self tail calls compiled to loops, join points, closures (`pap`/`ap` with exact, under- and over-application), `Array` and `ByteArray` (persistent, O(1) for linear use), string literals, SHA-256/SHA-512/ed25519 (`prog/crypto/`), AVX2 vector intrinsics, and `--no-ra`/`--no-inline` modes.
+**Supported:** `UInt8/16/32/64`, `USize`, `Bool`, small `Nat` (tagged, < 2^62), structures and inductives (ctor/proj/sproj/case), self tail calls compiled to loops, join points, closures (`pap`/`ap` with exact, under- and over-application), `Array` and `ByteArray` (persistent, O(1) for linear use), string literals, SHA-256/SHA-512/ed25519 (`prog/crypto/`), AVX2/AVX-512/SHA-NI/VAES vector intrinsics with runtime CPUID dispatch, and `--no-ra`/`--no-inline` modes.
 
 **Not yet:** bignum `Nat`, reference counting/GC (the arena is never freed), `Float`, `String` operations beyond literals, multi-module imports (sources are concatenated), mutual tail calls, and the Lean panic runtime (panics trap with `ud2`).
 
@@ -211,6 +211,7 @@ lake build
              # openssl/libsodium/gcc baselines, prints ONE paste-ready table (losses included);
              # raw output in evidence/bench-<date>.txt. Expect ~10–25 min on a small VM.
 ./tests/run_effects.sh && ./tests/run_closures.sh && ./tests/run_arrays.sh
+./tests/run_simd.sh                                 # CPUID mask + one instruction per SIMD family
 ./tests/run_sha.sh && ./tests/run_ed25519.sh        # needs python3 (+ PyNaCl) as a test oracle
 ./tests/run_p2_crypto.sh && ./tests/run_quic.sh     # P2 crypto + RFC 9001 Appendix A (pyca/cryptography oracle)
 ./tests/run_quic_interop.sh                        # needs aioquic; optional quinn-perf and a LOCAL solana-test-validator
