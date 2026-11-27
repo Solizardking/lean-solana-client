@@ -171,6 +171,48 @@ def lockCmpxchg (base src : Reg) : AsmM Unit := do bytes [0xF0, rex true src 0 b
 /-- xchg [base], src (implicitly locked) -/
 def xchgM (base src : Reg) : AsmM Unit := do bytes [rex true src 0 base, 0x87]; memOp src base 0
 
+/-- cpuid (clobbers rax/rbx/rcx/rdx; the codegen wrapper saves what it must) -/
+def cpuid : AsmM Unit := bytes [0x0F, 0xA2]
+/-- xgetbv (ecx = xcr index; result edx:eax) -/
+def xgetbv : AsmM Unit := bytes [0x0F, 0x01, 0xD0]
+
+/-- EVEX prefix for 512-bit forms. `r` = ModRM.reg, `b` = ModRM.rm / base, `v` = EVEX.vvvv
+    source, `mm` 1=0F 2=0F38 3=0F3A, `pp` 0=none 1=66 2=F3 3=F2, `w` = operand width bit.
+    Vector length is fixed at 512 (P2 L=1; V' accounts for rm ≥ 16). Verified byte-for-byte
+    against GNU as encodings of the same instructions. -/
+def evexOp (r b v mm pp : Nat) (w : Bool) (opc : Nat) : AsmM Unit :=
+  bytes [0x62,
+    (if (r >>> 3) % 2 == 1 then 0 else 0x80) ||| 0x40 |||
+      (if (b >>> 3) % 2 == 1 then 0 else 0x20) ||| (if r ≥ 16 then 0 else 0x10) ||| mm,
+    (if w then 0x80 else 0) ||| ((15 - v % 16) <<< 3) ||| 0x04 ||| pp,
+    (if b ≥ 16 then 0x40 else 0x48),
+    opc]
+/-- EVEX reg,reg,reg form: dst := op(src1 = vvvv, src2 = rm), 512-bit -/
+def eRRR (mm pp : Nat) (w : Bool) (opc dst s1 s2 : Nat) : AsmM Unit := do
+  evexOp dst s2 s1 mm pp w opc; byte (modrm 3 dst s2)
+/-- EVEX reg, [base+disp] form (vvvv = s1), 512-bit -/
+def eRM (mm pp : Nat) (w : Bool) (opc dst s1 base : Nat) (d : Int) : AsmM Unit := do
+  evexOp dst base s1 mm pp w opc; memOp dst base d
+/-- EVEX shift by immediate: vvvv = dst (ignored), rm = src, reg = opcode extension, 512-bit -/
+def eShiftI (pp : Nat) (w : Bool) (opc ext dst src n : Nat) : AsmM Unit := do
+  evexOp ext src dst 1 pp w opc; byte (modrm 3 ext src); byte n
+
+/-- REX prefix for the legacy-encoded SHA-NI forms when an xmm register is 8..15
+    (REX.R extends the modrm reg field = dst, REX.B extends the rm field = src/base). -/
+def shaRex (dst src : Nat) : AsmM Unit :=
+  let r := (if dst ≥ 8 then 4 else 0) + (if src ≥ 8 then 1 else 0)
+  if r == 0 then pure () else byte (0x40 + r)
+/-- SHA-NI: sha256rnds2 dst, src (xmm0 = message dwords, implicit) -/
+def sha256rnds2 (dst src : Nat) : AsmM Unit := do shaRex dst src; bytes [0x0F, 0x38, 0xCB, modrm 3 dst src]
+/-- SHA-NI: sha256rnds2 dst, [base+disp] -/
+def sha256rnds2m (dst base : Nat) (d : Int) : AsmM Unit := do shaRex dst base; bytes [0x0F, 0x38, 0xCB]; memOp dst base d
+/-- SHA-NI: sha256msg1 dst, src -/
+def sha256msg1 (dst src : Nat) : AsmM Unit := do shaRex dst src; bytes [0x0F, 0x38, 0xCC, modrm 3 dst src]
+/-- SHA-NI: sha256msg2 dst, src -/
+def sha256msg2 (dst src : Nat) : AsmM Unit := do shaRex dst src; bytes [0x0F, 0x38, 0xCD, modrm 3 dst src]
+/-- SHA-NI: sha256msg2 dst, [base+disp] -/
+def sha256msg2m (dst base : Nat) (d : Int) : AsmM Unit := do shaRex dst base; bytes [0x0F, 0x38, 0xCD]; memOp dst base d
+
 /-- Patch all rel32 fixups. -/
 def resolve (s : AsmState) : Except String ByteArray := do
   let mut c := s.code

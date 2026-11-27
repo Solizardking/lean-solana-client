@@ -26,7 +26,15 @@ def effectIntrinsics : List String :=
    "xadd64", "xchg64", "cas64", "mfence", "pause", "rdtsc", "futexWait", "futexWake", "writeStr", "bytesPtr", "bytesAlloc",
    "vload", "vload128", "vstore", "vstore128", "vbcast32", "vadd32", "vadd64", "vxor", "vand", "vor", "vandn",
    "vshufb", "vadd32m", "vsrl32", "vsll32", "vsrl64", "vsll64",
-   "vaesenc", "vaesenclast", "vaesencm", "vaesenclastm", "vxor128m", "vclmul"]
+   "vaesenc", "vaesenclast", "vaesencm", "vaesenclastm", "vxor128m", "vclmul",
+   "cpuidA", "cpuidB", "cpuidC", "cpuidD", "xgetbv",
+   "vadd32x", "vadd32xm", "vshufbx", "vsrl32x", "vsll32x", "vshufd", "vpalignr", "vunpacklo64", "vunpackhi64",
+   "vaesenc256", "vaesenclast256", "vaesenc256m", "vaesenclast256m", "vclmul256",
+   "vload512", "vstore512", "vbcast32z", "vbcast64z", "vadd32z", "vadd64z", "vsub64z",
+   "vxorz", "vandz", "vorz", "vandnz", "vshufbz", "vpermq",
+   "vsrl32z", "vsll32z", "vsrl64z", "vsll64z", "vmadd52lo", "vmadd52hi",
+   "vaesencz", "vaesenclastz", "vclmulz",
+   "sha256rnds2", "sha256rnds2m", "sha256msg1", "sha256msg2", "sha256msg2m"]
 
 def isEffectIntrinsic : Name → Bool
   | .str (.str .anonymous "LSC") s => effectIntrinsics.contains s
