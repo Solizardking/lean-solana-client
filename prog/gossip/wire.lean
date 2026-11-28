@@ -536,8 +536,10 @@ def buildCIData (buf p pk wc outset shred vmaj vmin vpatch vcommit vfeat vclient
 
 /-- full PullRequest message at buf+0, signed with (seed, pk).
     rnd points at >= 64 bytes of randomness for the bloom keys.
-    Advertise (0.0.0.0, myPort) as our gossip address. Returns total length. -/
-def buildPull (buf rnd seed pk vbuf wc outset myPort w : UInt64) : UInt64 :=
+    Advertise (myIp, myPort) as our gossip address; myIp = 0 advertises
+    0.0.0.0, which Agave's verify_gossip_addr rejects (pulls are dropped
+    unanswered). Returns total length. -/
+def buildPull (buf rnd seed pk vbuf wc outset myIp myPort w : UInt64) : UInt64 :=
   let p := wrU32 buf 0 0 w                           -- Protocol::PullRequest
   let p := wrU64 buf p 8 p                           -- bloom keys: 8
   let p := wrBytes buf p rnd 64 p
@@ -549,7 +551,7 @@ def buildPull (buf rnd seed pk vbuf wc outset myPort w : UInt64) : UInt64 :=
   let sigPos := p
   let p := wrZeros buf p 64 p                        -- signature placeholder
   let dataStart := p
-  let p := buildCIData buf p pk wc outset 0 2 3 0 0 0 0 0 myPort p
+  let p := buildCIData buf p pk wc outset 0 2 3 0 0 0 0 myIp myPort p
   let w := Ed.sign seed pk (buf + dataStart) (p - dataStart) (buf + sigPos) vbuf p
   after w p
 

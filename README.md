@@ -66,6 +66,8 @@ lake build                                                  # builds lsc itself
   prog/gossip/wire.lean prog/gossip/gossip.lean
 ./out/gossip loopback        # self-test: PASS = the whole stack works
 ./out/gossip                 # devnet, 45 s   (flags: mainnet, dur=NN, ip=A.B.C.D)
+./out/gossip mainnet advertise-ip=203.0.113.7 advertise-port=8001   # on a host with a public IP:
+                             # advertise a routable address so entrypoints answer (see PHASE3-GOSSIP.md)
 bash tests/run_gossip.sh     # vectors + probe + loopback
 ```
 

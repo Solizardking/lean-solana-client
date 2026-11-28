@@ -8,7 +8,14 @@
 --   (default)        live run against devnet, 45 s
 --   mainnet          live run against mainnet-beta
 --   dur=NN           run duration in seconds (default 45)
---   ip=A.B.C.D       literal entrypoint IP override (skips DNS)
+--   ip=A.B.C.D       literal entrypoint IP override (skips DNS); matched only
+--                    as a whole argument, so advertise-ip= never triggers it
+--   advertise-ip=A.B.C.D  our own public IPv4, put in the signed ContactInfo of
+--                    every PullRequest (default 0.0.0.0, which Agave's
+--                    verify_gossip_addr rejects: pulls go unanswered)
+--   advertise-port=N our gossip UDP port: bound locally AND advertised, so a
+--                    port forward must map the same number (default: ephemeral)
+--                    (a leading -- is accepted on both advertise flags)
 --   loopback         self-test: two sockets on 127.0.0.1 exchange a signed
 --                    PullRequest, a signed PullResponse and a Ping/Pong.
 --
@@ -18,6 +25,7 @@
 --   264 startNs  272 entryIp  280 myPort  288 durationNs  296 cluster (0=devnet,1=mainnet)
 --   304 sockFd  320 cmdline (1000)  1344 namebuf (64)  1408 patbuf (64)
 --   1472 seedB (32)  1504 pkB (32)  1536 tokenB (32)  1568 posCell
+--   1576 advertiseIp (0 = none)  1584 advertisePort (0 = ephemeral)
 
 open PP
 
@@ -117,11 +125,19 @@ def putPat (dst v n w : UInt64) : UInt64 :=
   let w := store64 dst v w
   after w n
 
+/-- write a 9..16-byte ASCII pattern as two LE u64 constants at dst. -/
+def putPat2 (dst v1 v2 n w : UInt64) : UInt64 :=
+  let w := store64 dst v1 w
+  let w := store64 (dst + 8) v2 w
+  after w n
+
 -- pattern constants (LE byte order in the u64):
 -- "mainnet"  = 6d 61 69 6e 6e 65 74 -> 0x74656e6e69616d
 -- "loopback" = 6c 6f 6f 70 62 61 63 6b -> 0x6b636162706f6f6c
 -- "dur="     = 64 75 72 3d -> 0x3d727564
--- "ip="      = 69 70 3d -> 0x3d7069
+-- "\0ip="    = 00 69 70 3d -> 0x3d706900 (NUL = previous argv terminator)
+-- "advertise-ip="   = "advertis" 0x7369747265766461 + "e-ip=" 0x3d70692d65
+-- "advertise-port=" = "advertis" 0x7369747265766461 + "e-port=" 0x3d74726f702d65
 
 -- ── pull target selection ──────────────────────────────────────────────────
 
@@ -185,7 +201,8 @@ def doPull (st snd nod vb aux now w : UInt64) : UInt64 :=
   let rt := Net.nowRtNs (aux + 32) w
   let wc := rt / 1000000
   let myPort := load64 (aux + 280) rt
-  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb wc wc myPort myPort
+  let myIp := load64 (aux + 1576) myPort
+  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb wc wc myIp myPort myIp
   let tgt := pickTarget st nod aux len
   let fd := poolConnect aux (tgt >>> 32) (tgt &&& 65535) tgt
   let w := if Net.failed fd then fd
@@ -281,7 +298,8 @@ def runLive (st pkt snd nod vb aux w : UInt64) : UInt64 :=
     let w1 := writeStr 1 "FATAL socket() failed\n" fd
     after w1 1
   else
-    let br := Net.bindAddr fd (aux + 0) 0 0 fd
+    let bp := load64 (aux + 1584) fd
+    let br := Net.bindAddr fd (aux + 0) 0 bp bp
     if Net.failed br then
       let w1 := writeStr 1 "FATAL bind() failed\n" br
       after w1 1
@@ -311,6 +329,14 @@ def runLive (st pkt snd nod vb aux w : UInt64) : UInt64 :=
         let mp := load64 (aux + 280) w
         let w := printU64 mp mp
         let w := writeStr 1 "\n" w
+        let w := writeStr 1 "advertise=" w
+        let aip := load64 (aux + 1576) w
+        let w := printIp aip aip
+        let w := writeStr 1 ":" w
+        let mp2 := load64 (aux + 280) w
+        let w := printU64 mp2 mp2
+        let w := if aip == 0 then writeStr 1 " (unroutable: entrypoints drop these pulls; pass advertise-ip=)\n" w
+          else writeStr 1 "\n" w
         let w := CU.printHex "id=" (aux + 80) 32 w
         let start := nowNs w
         let w := store64 (aux + 264) start start
@@ -376,7 +402,7 @@ def runLoopback (st pkt snd nod vb aux w : UInt64) : UInt64 :=
   let w := Net.random (aux + 112) 64 w
   let rt := Net.nowRtNs (aux + 32) w
   let wc := rt / 1000000
-  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb wc wc 19711 wc
+  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb wc wc 0 19711 wc
   let w := Net.sendConn fdA snd len len
   let r1 := recvProcess st pkt nod vb aux fdB 0x7F000001 19711 (aux + 1472) (aux + 1504) w
   -- B -> A: PullResponse carrying B's signed ContactInfo
@@ -451,11 +477,25 @@ def lsc_main (w : UInt64) : UInt64 :=
         let secs := parseOctet (aux + 320) (aux + 1568) w1
         store64 (aux + 288) (secs * 1000000000) secs
       else dp
-    let w := putPat (aux + 1408) 0x3d7069 3 w
-    let ip := findSub (aux + 320) clen (aux + 1408) 3 w
+    let w := putPat (aux + 1408) 0x3d706900 4 w
+    let ip := findSub (aux + 320) clen (aux + 1408) 4 w
     let w := if ip != 0xFFFFFFFFFFFFFFFF then
-        let w1 := store64 (aux + 1568) (ip + 3) ip
+        let w1 := store64 (aux + 1568) (ip + 4) ip
         let v := parseIp (aux + 320) (aux + 1568) w1
         store64 (aux + 272) v v
       else ip
+    let w := putPat2 (aux + 1408) 0x7369747265766461 0x3d70692d65 13 w
+    let advp := findSub (aux + 320) clen (aux + 1408) 13 w
+    let w := if advp != 0xFFFFFFFFFFFFFFFF then
+        let w1 := store64 (aux + 1568) (advp + 13) advp
+        let v := parseIp (aux + 320) (aux + 1568) w1
+        store64 (aux + 1576) v v
+      else advp
+    let w := putPat2 (aux + 1408) 0x7369747265766461 0x3d74726f702d65 15 w
+    let aport := findSub (aux + 320) clen (aux + 1408) 15 w
+    let w := if aport != 0xFFFFFFFFFFFFFFFF then
+        let w1 := store64 (aux + 1568) (aport + 15) aport
+        let v := parseOctet (aux + 320) (aux + 1568) w1
+        store64 (aux + 1584) (v &&& 65535) v
+      else aport
     runLive st pkt snd nod vb aux w

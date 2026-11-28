@@ -38,6 +38,11 @@ ap.add_argument("--gossip-dur", type=int, default=int(os.environ.get("DEMO_GOSSI
                 help="seconds per gossip run before the supervisor restarts it")
 ap.add_argument("--gossip-cluster", default=os.environ.get("DEMO_GOSSIP_CLUSTER", "mainnet"),
                 choices=("mainnet", "devnet"))
+ap.add_argument("--gossip-advertise-ip", default=os.environ.get("DEMO_GOSSIP_ADVERTISE_IP", ""),
+                help="public IPv4 the gossip client advertises (needs unsolicited inbound UDP on the port)")
+ap.add_argument("--gossip-advertise-port", type=int,
+                default=int(os.environ.get("DEMO_GOSSIP_ADVERTISE_PORT", "0") or 0),
+                help="UDP port the gossip client binds and advertises (0 = ephemeral)")
 args = ap.parse_args()
 if args.bin:
     OUT = os.path.abspath(args.bin)
@@ -260,6 +265,9 @@ def _gossip_parse(line):
     if line.startswith("entrypoint source:"):
         _gossip_set(entrypoint_source=line.split(":", 1)[1].strip())
         return
+    if line.startswith("advertise="):
+        _gossip_set(advertise=line.split("=", 1)[1].strip())
+        return
     if line.startswith("id="):
         _gossip_set(id=line[3:].strip())
         return
@@ -301,6 +309,10 @@ def gossip_supervisor():
         argv.append(f"dur={args.gossip_dur}")
         if ip:
             argv.append(f"ip={ip}")
+        if args.gossip_advertise_ip:
+            argv.append(f"advertise-ip={args.gossip_advertise_ip}")
+        if args.gossip_advertise_port:
+            argv.append(f"advertise-port={args.gossip_advertise_port}")
         _gossip_set(status="starting", started_at=time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),
                     entrypoint_source=f"doh (cloudflare) -> {ip}" if ip else "binary dns/fallback")
         try:

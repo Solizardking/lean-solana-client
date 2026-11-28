@@ -155,6 +155,21 @@ at zero, the probe result next to it, and this explanation — the firehose
 plumbing (supervisor, SSE counters, page) is live and waiting on a host,
 not on code.
 
+### Update (Nov 28, 2026): the advertise flags landed
+
+Step 2 above is now in the client: `advertise-ip=A.B.C.D` puts that IPv4 in
+the signed ContactInfo of every PullRequest (`buildPull` gained a `myIp`
+argument; the default is still 0, so the existing wire vectors are
+unchanged), and `advertise-port=N` binds the gossip socket to N and
+advertises it, so a port forward must map the same number. The startup
+banner prints an `advertise=IP:PORT` line (flagged as unroutable when the IP
+is 0) and the demo supervisor forwards `DEMO_GOSSIP_ADVERTISE_IP` /
+`DEMO_GOSSIP_ADVERTISE_PORT`. The `ip=` entrypoint override is now matched
+only as a whole argument, so `advertise-ip=` cannot shadow it. Step 1, a
+host with unsolicited inbound UDP, is still the blocker: until a run
+shows Ping → Pong → PullResponse → verified > 0, this is unproven against a
+real cluster.
+
 ## What's left
 
 - **Live verification on an unrestricted host** (the headline run:

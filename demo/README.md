@@ -51,7 +51,13 @@ Outcomes are reported honestly, by the binary's counters:
 
 Flags: `--no-gossip` / `DEMO_GOSSIP=off`, `--gossip-cluster mainnet|devnet`,
 `--gossip-dur` (per-run seconds before the supervisor restarts the binary;
-session totals accumulate across restarts).
+session totals accumulate across restarts), `--gossip-advertise-ip` /
+`DEMO_GOSSIP_ADVERTISE_IP` and `--gossip-advertise-port` /
+`DEMO_GOSSIP_ADVERTISE_PORT` (passed to the binary as `advertise-ip=` /
+`advertise-port=`; only useful on a host that receives unsolicited inbound
+UDP on that port). **Rebuild `demo/bin/gossip` (and `SHA256SUMS`) before
+setting them:** the older prebuilt binary matches `ip=` anywhere in its
+command line and would take the advertise address as the entrypoint.
 
 ## Share card
 
