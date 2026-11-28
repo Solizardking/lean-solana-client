@@ -1,14 +1,24 @@
 -- tests/solana/vectors.lean -- correctness anchors for the vote encoder.
---   upd-bytes  UpdateVoteState payload == hand-computed bincode (78 B)
---   upd-none   root None + timestamp Some payload == hand-computed (66 B)
---   vote-tx    full signed tx: length 281, message == hand-computed (216 B),
---              authority key == independently derived key, signature verifies
---              via Ed.verify and a tampered signature is rejected
--- Expected bytes are constructed independently in
--- scripts/gen_vote_expected.py (pure-Python bincode; the authority pubkey is
--- derived there with a pure-Python ed25519 that is self-checked against
--- RFC 8032 TEST 1). Fixed inputs: authority seed 0x22*32, vote account
--- 0x33*32, blockhash 0x44*32, update hash 0xAA*32.
+--   upd-bytes     UpdateVoteState payload == hand-computed bincode (78 B)
+--   upd-none      root None + timestamp Some payload == hand-computed (66 B)
+--   vote-tx       full signed tx: length 281, message == hand-computed (216 B),
+--                 authority key == independently derived key, signature verifies
+--                 via Ed.verify and a tampered signature is rejected
+--   vote-tx-agave the vote-tx transaction, all 281 bytes including the
+--                 signature, == the transaction built by Agave's own crates
+--   upd-switch    UpdateVoteStateSwitch payload == Agave fixture (110 B):
+--                 discriminant 9, vector-1 update, trailing proof hash
+--   vote-tx-31    full 31-lockout tower as a signed tx: 638 bytes == Agave
+--                 fixture incl. signature (multi-byte shortvec data length),
+--                 signature verifies via Ed.verify, tampered sig rejected
+-- Expected bytes for the first three come from scripts/gen_vote_expected.py
+-- (pure-Python bincode; the authority pubkey is derived there with a
+-- pure-Python ed25519 that is self-checked against RFC 8032 TEST 1). The
+-- last three compare against fixtures produced by Agave's own Rust crates
+-- (solana-vote-interface 6.1.0 / solana-transaction 4.2.0, Agave v4.3.0's
+-- locked versions) -- see tests/solana/fixtures/README.md. Fixed inputs:
+-- authority seed 0x22*32, vote account 0x33*32, blockhash 0x44*32, update
+-- hash 0xAA*32, switch proof hash 0xBB*32.
 -- Prints one PASS/FAIL line per test; tests/run_vote.sh greps them.
 
 open PP
@@ -29,6 +39,16 @@ partial def vCmp (a b n w : UInt64) : UInt64 :=
     let x := load8 a w
     let y := load8 b x
     if x == y then vCmp (a + 1) (b + 1) (n - 1) y else 0
+
+/-- fills 31 lockout records at `base` (16 B each): slots 2000..=2030 with
+    confirmation counts 31..=1 -- the full-tower fixture inputs, matching
+    scripts/vote_fixtures (Agave side) exactly -/
+partial def fillTower (base i w : UInt64) : UInt64 :=
+  if i == 31 then w
+  else
+    let w := store64 (base + i * 16) (2000 + i) w
+    let w := store64 (base + i * 16 + 8) (31 - i) w
+    fillTower base (i + 1) w
 
 def lsc_main (w : UInt64) : UInt64 :=
   let auxB := bytesAlloc 65536 w
@@ -81,5 +101,44 @@ def lsc_main (w : UInt64) : UInt64 :=
   let ok2 := Ed.verify (aux + 192) (out + 65) 216 (out + 1) buf w
   let w := report "vote-tx"
     (if tl == 281 && sc == 1 && eqm == 1 && eqp == 1 && ok == 1 && ok2 == 0
+     then 1 else 0) ok2
+
+  -- T4: vote-tx-agave (T3's tamper check flipped a signature bit in
+  -- `out`, so rebuild the identical transaction -- Ed.sign is
+  -- deterministic -- and compare all 281 bytes, signature included,
+  -- against Agave's own transaction for the same inputs: Agave-side
+  -- agreement on the signature itself, not just the message)
+  let tl4 := SolVote.voteTx aux (aux + 32) (aux + 128) (aux + 64)
+    (aux + 256) 2 1 99 (aux + 96) 0 0 out buf w
+  let w := VA.put_upd1Tx exp tl4
+  let eq := vCmp out exp 281 w
+  let w := report "vote-tx-agave"
+    (if tl4 == 281 && eq == 1 then 1 else 0) eq
+
+  -- T5: upd-switch (lockouts [(100,1),(101,2)], root Some 99, no
+  -- timestamp, proof hash 0xBB*32 -- Agave fixture, discriminant 9)
+  let w := CU.fill (aux + 384) 0xBB 32 w     -- switch proof hash
+  let l5 := SolVote.updateDataSwitch (aux + 256) 2 1 99 (aux + 96) 0 0
+    (aux + 384) out w
+  let w := VA.put_updSwitch exp l5
+  let eq := vCmp out exp 110 w
+  let w := report "upd-switch" (if l5 == 110 && eq == 1 then 1 else 0) eq
+
+  -- T6: vote-tx-31 (full 31-lockout tower, root Some 1969, timestamp
+  -- Some 1700000000, as a complete signed transaction: 638 bytes ==
+  -- Agave fixture incl. signature; the 434-byte instruction data makes
+  -- the message carry a two-byte shortvec length)
+  let w := fillTower (aux + 1024) 0 w
+  let tl6 := SolVote.voteTx aux (aux + 32) (aux + 128) (aux + 64)
+    (aux + 1024) 31 1 1969 (aux + 96) 1 1700000000 out buf w
+  let w := VA.put_upd31Tx exp tl6
+  let eq := vCmp out exp 638 w
+  let sc := load8 out eq                     -- signature count == 1
+  let ok := Ed.verify (aux + 192) (out + 65) 573 (out + 1) buf sc
+  let b := load8 (out + 1) ok
+  let w := store8 (out + 1) (b ^^^ 1) b      -- tamper one signature bit
+  let ok2 := Ed.verify (aux + 192) (out + 65) 573 (out + 1) buf w
+  let w := report "vote-tx-31"
+    (if tl6 == 638 && sc == 1 && eq == 1 && ok == 1 && ok2 == 0
      then 1 else 0) ok2
   after w 0
