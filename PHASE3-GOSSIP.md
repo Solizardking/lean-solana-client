@@ -173,3 +173,20 @@ not on code.
   together: submit *through* gossip-discovered leaders — the gossip peer
   table and the QUIC TPU client are separate programs today.
 - Shreds / erasure coding (rest of P3) not started.
+
+### Running with a reachable UDP endpoint
+
+Pass `advert=A.B.C.D:PORT` to the gossip binary, or set
+`DEMO_GOSSIP_ADVERTISE=A.B.C.D:PORT` for the dashboard supervisor. Use
+the host's reachable IPv4 address and forward the same UDP port if using
+NAT. The client binds that port on all interfaces, signs the endpoint
+into its ContactInfo, and uses the same socket for pulls, inbound packets
+and Pong replies. The existing `ip=` argument selects the remote
+entrypoint. Omitting `advert=` preserves the connected-socket mode.
+
+After building with `bash tests/run_gossip.sh`, run
+`python3 tests/gossip/advertised_peer.py` on a Linux host with Python
+cryptography and local UDP port 8001 available. The independent local peer
+checks the signed address, challenges the client from another source port,
+verifies its Pong and sends one signed PullResponse. Live cluster
+reachability must be measured separately.

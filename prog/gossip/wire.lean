@@ -28,7 +28,9 @@
 --   48 bad     56 malformed   64 packets   72 pongs   80 pulls
 --   88 curVariant   96 curPk (32 bytes)   128 curGossipIp   136 curGossipPort
 --   144 addrIps (8 x 16 bytes)   272 addrCount   280 addrV6Mask
---   288 dataStart   296 lastSrcIp   304 lastSrcPort
+--   288 dataStart   296 lastSrcIp   304 lastSrcPort   312 advertised IP (nonzero selects shared UDP)
+--   328 pullResponses   336 lastVerifiedNs (monotonic ns of the most recent
+--   signature-verified record; 0 = none yet)
 
 namespace Wire
 
@@ -444,6 +446,8 @@ def processValue (st buf vbuf nodes w : UInt64) : UInt64 :=
       let ok := Ed.verify (st + 96) (buf + p + 64) (dend - (p + 64)) (buf + p) vbuf w
       if ok == 1 then
         let w := incC st 40 ok                       -- verified++
+        let nv := PP.nowNs w
+        let w := setC st 336 nv nv                   -- lastVerifiedNs = now
         let var := getC st 88 w
         let w := if var == 0 || var == 11 then addNode st nodes var else var
         after w 1
@@ -476,9 +480,12 @@ def processPing (st buf vbuf sock sendBuf sa seed pk w : UInt64) : UInt64 :=
       let q := wrBytes sendBuf q pk 32 q
       let q := wrBytes sendBuf q (sendBuf + 560) 32 q
       let q := wrBytes sendBuf q (sendBuf + 592) 64 q
-      -- reply on the connected socket the ping arrived on (its peer is the
-      -- sender by construction); state+296/304 keep the sender for logging.
-      let sent := Net.sendConn sock sendBuf 132 q
+      let shared := getC st 312 q
+      let sent := if shared == 0 then Net.sendConn sock sendBuf 132 shared
+        else
+          let ip := getC st 296 shared
+          let port := getC st 304 ip
+          Net.sendTo sock sendBuf 132 sa ip port port
       if Net.failed sent then sent else incC st 72 sent   -- pongs++
 
 /-- process one received packet (len bytes at buf). Sender addr must already
@@ -498,6 +505,7 @@ def processPacket (st buf len vbuf nodes sock sendBuf sa seed pk w : UInt64) : U
       processValue st buf vbuf nodes w
     else if tag == 1 || tag == 2 then                -- PullResponse / PushMessage
       let w := rdSkip st 32 tag                      -- from
+      let w := if tag == 1 then incC st 328 w else w   -- pullResponses++
       let n := rdLen st buf 512 w
       processValues st buf vbuf nodes n n
     else if tag == 4 then processPing st buf vbuf sock sendBuf sa seed pk tag
@@ -536,8 +544,8 @@ def buildCIData (buf p pk wc outset shred vmaj vmin vpatch vcommit vfeat vclient
 
 /-- full PullRequest message at buf+0, signed with (seed, pk).
     rnd points at >= 64 bytes of randomness for the bloom keys.
-    Advertise (0.0.0.0, myPort) as our gossip address. Returns total length. -/
-def buildPull (buf rnd seed pk vbuf wc outset myPort w : UInt64) : UInt64 :=
+    Advertise (myIp, myPort) as our gossip address. Returns total length. -/
+def buildPull (buf rnd seed pk vbuf wc outset myIp myPort w : UInt64) : UInt64 :=
   let p := wrU32 buf 0 0 w                           -- Protocol::PullRequest
   let p := wrU64 buf p 8 p                           -- bloom keys: 8
   let p := wrBytes buf p rnd 64 p
@@ -549,7 +557,7 @@ def buildPull (buf rnd seed pk vbuf wc outset myPort w : UInt64) : UInt64 :=
   let sigPos := p
   let p := wrZeros buf p 64 p                        -- signature placeholder
   let dataStart := p
-  let p := buildCIData buf p pk wc outset 0 2 3 0 0 0 0 0 myPort p
+  let p := buildCIData buf p pk wc outset 0 2 3 0 0 0 0 myIp myPort p
   let w := Ed.sign seed pk (buf + dataStart) (p - dataStart) (buf + sigPos) vbuf p
   after w p
 

@@ -38,6 +38,8 @@ ap.add_argument("--gossip-dur", type=int, default=int(os.environ.get("DEMO_GOSSI
                 help="seconds per gossip run before the supervisor restarts it")
 ap.add_argument("--gossip-cluster", default=os.environ.get("DEMO_GOSSIP_CLUSTER", "mainnet"),
                 choices=("mainnet", "devnet"))
+ap.add_argument("--gossip-advertise", default=os.environ.get("DEMO_GOSSIP_ADVERTISE"),
+                help="public IPv4:port to advertise (the client binds the same UDP port)")
 args = ap.parse_args()
 if args.bin:
     OUT = os.path.abspath(args.bin)
@@ -299,6 +301,8 @@ def gossip_supervisor():
         if args.gossip_cluster == "mainnet":
             argv.append("mainnet")
         argv.append(f"dur={args.gossip_dur}")
+        if args.gossip_advertise:
+            argv.append(f"advert={args.gossip_advertise}")
         if ip:
             argv.append(f"ip={ip}")
         _gossip_set(status="starting", started_at=time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime()),

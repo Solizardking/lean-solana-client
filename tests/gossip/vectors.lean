@@ -84,7 +84,7 @@ def lsc_main (w : UInt64) : UInt64 :=
   let w := store64 (aux + 152) 5 w
   let w := store64 (aux + 160) 6 w
   let w := store64 (aux + 168) 7 w
-  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb 1 2 8001 w
+  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb 1 2 0x01020304 8001 w
   let s0 := load32 snd len
   let s1 := load64 (snd + 4) s0
   let s2 := load64 (snd + 36) s1                -- bloom key #3
@@ -101,8 +101,10 @@ def lsc_main (w : UInt64) : UInt64 :=
   let ver := Wire.getC st 40 rcd
   let bad := Wire.getC st 48 ver
   let mal := Wire.getC st 56 bad
+  let ip := Wire.getC st 128 mal
+  let port := Wire.getC st 136 ip
   let w := report "pull-layout"
-    (if layoutOk == 1 && rcd == 1 && ver == 1 && bad == 0 && mal == 0 then 1 else 0) mal
+    (if layoutOk == 1 && rcd == 1 && ver == 1 && bad == 0 && mal == 0 && ip == 0x01020304 && port == 8001 then 1 else 0) port
 
   -- T5: rfc8032 TEST 1 (empty message) through Ed.verify
   let w := GE.put_rfcPk (aux + 528) w

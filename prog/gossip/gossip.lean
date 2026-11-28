@@ -9,6 +9,7 @@
 --   mainnet          live run against mainnet-beta
 --   dur=NN           run duration in seconds (default 45)
 --   ip=A.B.C.D       literal entrypoint IP override (skips DNS)
+--   advert=A.B.C.D:PORT  bind this UDP port and sign this IPv4 endpoint
 --   loopback         self-test: two sockets on 127.0.0.1 exchange a signed
 --                    PullRequest, a signed PullResponse and a Ping/Pong.
 --
@@ -17,7 +18,7 @@
 --   80 pk (32)  112 rnd (128)  240 peerCursor  248 lastPullNs  256 lastStatusNs
 --   264 startNs  272 entryIp  280 myPort  288 durationNs  296 cluster (0=devnet,1=mainnet)
 --   304 sockFd  320 cmdline (1000)  1344 namebuf (64)  1408 patbuf (64)
---   1472 seedB (32)  1504 pkB (32)  1536 tokenB (32)  1568 posCell
+--   1472 seedB (32)  1504 pkB (32)  1536 tokenB (32)  1568 posCell   1576 advertised IPv4   1584 requested port
 
 open PP
 
@@ -57,6 +58,16 @@ def printCounters (st w : UInt64) : UInt64 :=
   let w := writeStr 1 " pulls=" w
   let v := Wire.getC st 80 w
   let w := printU64 v v
+  let w := writeStr 1 " pullresp=" w
+  let v := Wire.getC st 328 w
+  let w := printU64 v v
+  let w := writeStr 1 " lastverified_age=" w
+  let lv := Wire.getC st 336 w
+  let w := if lv == 0 then writeStr 1 "never" lv
+    else
+      let now := nowNs lv
+      let w := printU64 ((now - lv) / 1000000000) now
+      writeStr 1 "s" w
   writeStr 1 "\n" w
 
 def printStatus (st aux w : UInt64) : UInt64 :=
@@ -111,6 +122,38 @@ def parseIp (buf posCell w : UInt64) : UInt64 :=
   let w := store64 posCell (p + 1) p
   let d := parseOctet buf posCell w
   after d ((a <<< 24) ||| (b <<< 16) ||| (c <<< 8) ||| d)
+
+/-- Read one bounded decimal field, including its terminator. Return limit+1
+    for an empty, overflowing or unterminated field. -/
+partial def endpointField (buf len cell limit sep acc digits w : UInt64) : UInt64 :=
+  let pos := load64 cell w
+  if pos >= len then after pos (limit + 1)
+  else
+    let c := load8 (buf + pos) pos
+    if c == sep && digits != 0 then
+      let w := store64 cell (pos + 1) c
+      after w acc
+    else if c >= 48 && c <= 57 && acc * 10 + c - 48 <= limit then
+      let w := store64 cell (pos + 1) c
+      endpointField buf len cell limit sep (acc * 10 + c - 48) (digits + 1) w
+    else after c (limit + 1)
+
+def configureAdvert (aux len start w : UInt64) : UInt64 :=
+  let buf := aux + 320
+  let cell := aux + 1568
+  let w := store64 cell start w
+  let a := endpointField buf len cell 255 46 0 0 w
+  let b := endpointField buf len cell 255 46 0 0 a
+  let c := endpointField buf len cell 255 46 0 0 b
+  let d := endpointField buf len cell 255 58 0 0 c
+  let port := endpointField buf len cell 65535 0 0 0 d
+  let ip := (a <<< 24) ||| (b <<< 16) ||| (c <<< 8) ||| d
+  if a > 255 || b > 255 || c > 255 || d > 255 || ip == 0 || port == 0 || port > 65535 then
+    after port 0
+  else
+    let w := store64 (aux + 1576) ip port
+    let w := store64 (aux + 1584) port w
+    after w 1
 
 /-- write an ASCII pattern (<= 8 bytes from a u64 constant, LE) at dst. -/
 def putPat (dst v n w : UInt64) : UInt64 :=
@@ -185,13 +228,18 @@ def doPull (st snd nod vb aux now w : UInt64) : UInt64 :=
   let rt := Net.nowRtNs (aux + 32) w
   let wc := rt / 1000000
   let myPort := load64 (aux + 280) rt
-  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb wc wc myPort myPort
+  let advertised := load64 (aux + 1576) myPort
+  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb wc wc advertised myPort advertised
   let tgt := pickTarget st nod aux len
-  let fd := poolConnect aux (tgt >>> 32) (tgt &&& 65535) tgt
-  let w := if Net.failed fd then fd
+  let ip := tgt >>> 32
+  let port := tgt &&& 65535
+  let sent := if advertised != 0 then
+      let fd := load64 (aux + 304) tgt
+      Net.sendTo fd snd len aux ip port fd
     else
-      let sent := Net.sendConn fd snd len fd
-      if Net.failed sent then sent else Wire.incC st 80 sent   -- pulls++
+      let fd := poolConnect aux ip port tgt
+      if Net.failed fd then fd else Net.sendConn fd snd len fd
+  let w := if Net.failed sent then sent else Wire.incC st 80 sent
   store64 (aux + 248) now w
 
 -- ── live loop ──────────────────────────────────────────────────────────────
@@ -204,8 +252,8 @@ partial def buildPfds (aux i w : UInt64) : UInt64 :=
     let w := Net.pfdSet (aux + 2240) i fd fd
     buildPfds aux (i + 1) w
 
-/-- drain every ready pool socket once, processing each packet with the
-    sender taken from the pool entry (connected socket => known peer). -/
+/-- Drain each ready socket once. On the shared socket recvfrom supplies
+    the sender; connected sockets have a fixed peer in the pool. -/
 partial def recvReady (st pkt snd nod vb aux i w : UInt64) : UInt64 :=
   let cnt := load64 (aux + 2304) w
   if i >= cnt then cnt
@@ -214,12 +262,14 @@ partial def recvReady (st pkt snd nod vb aux i w : UInt64) : UInt64 :=
     let w := if rv != 0 then
         let e := aux + 2048 + i * 24
         let fd := load64 e rv
-        let n := Net.recvConn fd pkt 4096 fd
+        let shared := load64 (aux + 1576) fd
+        let n := if shared != 0 then Net.recvFrom fd pkt 4096 aux (aux + 16) shared
+          else Net.recvConn fd pkt 4096 shared
         if Net.failed n then n
         else
-          let ip := load64 (e + 8) n
+          let ip := if shared != 0 then Net.sockIp aux n else load64 (e + 8) n
           let w := Wire.setC st 296 ip ip
-          let port := load64 (e + 16) w
+          let port := if shared != 0 then Net.sockPort aux w else load64 (e + 16) w
           let w := Wire.setC st 304 port port
           Wire.processPacket st pkt n vb nod fd snd (aux + 0) (aux + 48) (aux + 80) w
       else rv
@@ -274,14 +324,15 @@ def runLive (st pkt snd nod vb aux w : UInt64) : UInt64 :=
   let w := Net.random (aux + 48) 32 w
   let w := Ed.publicKey (aux + 48) (aux + 80) w
   let w := resolveEntrypoint aux pkt w
-  -- entrypoint socket: bind :0 first (stable advertised port), then connect,
-  -- and register it as pool entry 0.
+  -- Register the bound socket as the first poll entry. In advertised mode
+  -- it stays unconnected so other peers can send their reachability Pings.
   let fd := Net.udpSocket w
   if Net.failed fd then
     let w1 := writeStr 1 "FATAL socket() failed\n" fd
     after w1 1
   else
-    let br := Net.bindAddr fd (aux + 0) 0 0 fd
+    let port := load64 (aux + 1584) fd
+    let br := Net.bindAddr fd aux 0 port port
     if Net.failed br then
       let w1 := writeStr 1 "FATAL bind() failed\n" br
       after w1 1
@@ -291,7 +342,9 @@ def runLive (st pkt snd nod vb aux w : UInt64) : UInt64 :=
       let w := store64 (aux + 280) myPort myPort
       let w := store64 (aux + 304) fd w
       let eip := load64 (aux + 272) w
-      let cr := Net.connectTo fd (aux + 0) eip 8001 eip
+      let advertised := load64 (aux + 1576) eip
+      let w := Wire.setC st 312 advertised advertised
+      let cr := if advertised == 0 then Net.connectTo fd aux eip 8001 w else after w 0
       if Net.failed cr then
         let w1 := writeStr 1 "FATAL connect(entrypoint) failed\n" cr
         after w1 1
@@ -310,6 +363,10 @@ def runLive (st pkt snd nod vb aux w : UInt64) : UInt64 :=
         let w := writeStr 1 ":8001 bind-port=" w
         let mp := load64 (aux + 280) w
         let w := printU64 mp mp
+        let w := writeStr 1 " advertised=" w
+        let w := printIp advertised w
+        let w := writeStr 1 ":" w
+        let w := printU64 mp w
         let w := writeStr 1 "\n" w
         let w := CU.printHex "id=" (aux + 80) 32 w
         let start := nowNs w
@@ -376,7 +433,7 @@ def runLoopback (st pkt snd nod vb aux w : UInt64) : UInt64 :=
   let w := Net.random (aux + 112) 64 w
   let rt := Net.nowRtNs (aux + 32) w
   let wc := rt / 1000000
-  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb wc wc 19711 wc
+  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb wc wc 0x7F000001 19711 wc
   let w := Net.sendConn fdA snd len len
   let r1 := recvProcess st pkt nod vb aux fdB 0x7F000001 19711 (aux + 1472) (aux + 1504) w
   -- B -> A: PullResponse carrying B's signed ContactInfo
@@ -410,11 +467,14 @@ def runLoopback (st pkt snd nod vb aux w : UInt64) : UInt64 :=
   let bad := Wire.getC st 48 ver
   let mal := Wire.getC st 56 bad
   let nds := Wire.getC st 24 mal
-  if rcd == 2 && ver == 2 && bad == 0 && mal == 0 && nds == 2 && pongOk == 1 then
-    let w := writeStr 1 "LOOPBACK PASS\n" nds
+  let pr := Wire.getC st 328 nds
+  let lv := Wire.getC st 336 pr
+  if rcd == 2 && ver == 2 && bad == 0 && mal == 0 && nds == 2 && pongOk == 1
+      && pr == 1 && lv != 0 then
+    let w := writeStr 1 "LOOPBACK PASS\n" lv
     after w 0
   else
-    let w := writeStr 1 "LOOPBACK FAIL\n" nds
+    let w := writeStr 1 "LOOPBACK FAIL\n" lv
     after w 1
 
 
@@ -458,4 +518,12 @@ def lsc_main (w : UInt64) : UInt64 :=
         let v := parseIp (aux + 320) (aux + 1568) w1
         store64 (aux + 272) v v
       else ip
-    runLive st pkt snd nod vb aux w
+    -- Match a complete argv prefix, including the preceding NUL separator.
+    let w := putPat (aux + 1408) 0x3d74726576646100 8 w
+    let pos := findSub (aux + 320) clen (aux + 1408) 8 w
+    let ok := if pos == 0xFFFFFFFFFFFFFFFF then after pos 1
+      else configureAdvert aux clen (pos + 8) pos
+    if ok == 0 then
+      let w := writeStr 1 "Invalid advert endpoint; expected IPv4:port\n" ok
+      after w 1
+    else runLive st pkt snd nod vb aux ok
