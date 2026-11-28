@@ -18,7 +18,7 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 | **P2** | QUIC + TLS 1.3 client (AES-128-GCM, X25519, HKDF, key update) and a TPU client: a Lean-signed transfer lands on a local agave TPU | ✅ done: RFC 9001 A.1–A.3 byte-exact; interop with aioquic, quinn and agave; ~7.8× behind quinn on throughput ([PHASE2.md](PHASE2.md)) |
 | **P3** | Gossip, shreds, erasure coding | ⏳ in progress: **gossip client v1 done** ([PHASE3-GOSSIP.md](PHASE3-GOSSIP.md)); shreds + erasure pending |
 | P4 | Replay, SVM, accounts DB | ⏳ pending |
-| **P5** | Voting / consensus | ⏳ in progress: **slice 1 done**, a byte-exact `UpdateVoteState` encoder and signed vote tx, 3/3 vectors ([PHASE5-VOTING.md](PHASE5-VOTING.md)); devnet rehearsal and Tower pending, no vote sent to any cluster yet |
+| P5 | Voting / consensus | ⏳ in progress: **slice 1 landed Nov 28, 2026** — byte-exact VoteStateUpdate encoder + signed vote transaction, vectors 3/3 ([PHASE5-VOTING.md](PHASE5-VOTING.md)); Tower / fork-choice, replay and the devnet rehearsal still open |
 
 ![Claim status](visuals/claim-proof.png)
 *The thesis, claim by claim: what is proven so far and what is still pending.*
