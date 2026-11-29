@@ -7,7 +7,9 @@ namespace Lsc
 def frontendEnv (src : String) (fileName : String) : IO (Environment × Array Decl) := do
   Lean.initSearchPath (← Lean.findSysroot)
   unsafe Lean.enableInitializersExecution
-  let opts : Options := ({} : Options)
+  -- Linters only produce warnings, which lsc never reads; running them costs ~1 s of
+  -- frontend time per build (measured, see docs/SPEED-LEDGER.md). Output IR is unchanged.
+  let opts : Options := ({} : Options).setBool `linter.all false
   let some env ← Lean.Elab.runFrontend src opts fileName `LscProg
     | throw <| IO.userError "frontend failed (see errors above)"
   return (env, (getDecls env).reverse.toArray)
