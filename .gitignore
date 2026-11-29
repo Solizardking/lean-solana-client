@@ -6,3 +6,5 @@ build/
 *.ilean
 *.map
 /tmp/
+__pycache__/
+*.pyc
