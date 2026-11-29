@@ -8,3 +8,12 @@ build/
 /tmp/
 __pycache__/
 *.pyc
+
+# Expected-vector fixtures: regenerated from scripts/gen_*.py by the
+# tests/run_*.sh runners on every run — do not track the outputs.
+tests/solana/tower_expected.lean
+tests/solana/expected.lean
+tests/solana/expected_agave.lean
+tests/solana/init_expected.lean
+tests/solana/switch_expected.lean
+tests/gossip/expected.lean
