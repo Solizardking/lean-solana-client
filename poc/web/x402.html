@@ -1,0 +1,425 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>x402 Pay-Per-Call — Lean PoC</title>
+<style>
+  *{box-sizing:border-box}
+  body{margin:0;background:#0b0b14;color:#e8e8f0;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;line-height:1.55}
+  .wrap{max-width:960px;margin:0 auto;padding:24px 18px 48px}
+  a{color:#14F195}
+  nav{margin-bottom:18px;font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:.92rem}
+  h1{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:1.7rem;line-height:1.2;margin:.2em 0 .3em;background:linear-gradient(90deg,#9945FF,#14F195);-webkit-background-clip:text;background-clip:text;-webkit-text-fill-color:transparent;color:transparent}
+  h2{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:1.05rem;margin-top:0}
+  .rule{height:3px;border-radius:2px;background:linear-gradient(90deg,#9945FF,#14F195);margin:14px 0 20px}
+  .panel{background:#14141f;border:1px solid #26263a;border-radius:10px;padding:18px 20px;margin:16px 0}
+  .muted{color:#9a9ab0}
+  .banner{border-color:#9945FF}
+  .banner strong{color:#14F195}
+  code,pre{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  pre{background:#0b0b14;border:1px solid #26263a;border-radius:10px;padding:14px;overflow:auto;white-space:pre-wrap;word-break:break-all;font-size:.84rem;line-height:1.5}
+  pre.json{white-space:pre;word-break:normal}
+  .steps{display:flex;flex-wrap:wrap;gap:8px;margin:16px 0}
+  .steps button,.navbtn,.action{background:#14141f;color:#e8e8f0;border:1px solid #26263a;border-radius:10px;padding:9px 14px;cursor:pointer;font-family:ui-monospace,monospace;font-size:.88rem}
+  .steps button.active{border-color:#9945FF;color:#14F195;box-shadow:inset 0 0 0 1px #9945FF}
+  .steps button:hover,.navbtn:hover,.action:hover{border-color:#14F195}
+  .navbtn.primary{background:linear-gradient(90deg,#9945FF,#14F195);color:#0b0b14;border:none;font-weight:700}
+  .wizard-nav{display:flex;gap:10px;justify-content:space-between;margin-top:18px;flex-wrap:wrap}
+  .step{display:none}
+  .step.active{display:block}
+  label{display:block;margin:12px 0 5px;color:#9a9ab0;font-size:.9rem}
+  input[type=text]{width:100%;background:#0b0b14;color:#e8e8f0;border:1px solid #26263a;border-radius:10px;padding:10px 12px;font-family:ui-monospace,monospace}
+  .badge{display:inline-block;padding:2px 9px;border-radius:999px;font-family:ui-monospace,monospace;font-size:.8rem;border:1px solid #26263a}
+  .badge.err{color:#ff8a8a;border-color:#7a2a3a}
+  .badge.ok{color:#14F195;border-color:#14F195}
+  .result{padding:14px;border-radius:10px;border:1px solid #26263a;margin-top:14px;white-space:pre-wrap;word-break:break-word}
+  .result.ok{border-color:#14F195}
+  .result.err{border-color:#ff5a6a}
+  .actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:12px}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><a href="index.html">&larr; all PoCs</a></nav>
+  <h1>x402 Pay-Per-Call</h1>
+  <p class="muted">Interactive front end for the Lean model in <code>Poc/X402.lean</code> &middot; HTTP 402 &rarr; payment header &rarr; paid content</p>
+  <div class="rule"></div>
+
+  <section class="panel banner" role="note" aria-label="Honesty banner">
+    <h2>Honesty banner — read first</h2>
+    <p><strong>Shape-check stub only.</strong> This is an interactive front end for the Lean model in <code>Poc/X402.lean</code>. The Lean binary is the source of truth; the JavaScript on this page mirrors its messages but is <strong>not verified</strong>.</p>
+    <p>Settlement here is a <strong>SHAPE-CHECK STUB</strong> — no signature is verified, and nothing is checked or settled on-chain. The <code>payTo</code> address (<code>DemoWa11et111111111111111111111111111111</code>) is a labeled demo placeholder, <strong>NOT a real wallet — never send funds to it</strong>. Nothing on this page touches a wallet or any network.</p>
+  </section>
+
+  <div class="steps" role="tablist" aria-label="Wizard steps">
+    <button type="button" data-step-btn="1" class="active">1 · Request</button>
+    <button type="button" data-step-btn="2">2 · 402 Challenge</button>
+    <button type="button" data-step-btn="3">3 · Build payment</button>
+    <button type="button" data-step-btn="4">4 · Retry + verify (stub)</button>
+    <button type="button" data-step-btn="5">5 · Paid content</button>
+  </div>
+
+  <!-- Step 1 -->
+  <section class="panel step active" data-step="1">
+    <h2>Step 1 — Request</h2>
+    <p>The client requests the paid resource with <em>no</em> payment header:</p>
+    <pre class="json">GET http://127.0.0.1:8402/paid/report
+(no X-PAYMENT header)</pre>
+    <p class="muted">The server cannot serve paid content yet — it answers with a payment challenge. Continue to Step 2.</p>
+  </section>
+
+  <!-- Step 2 -->
+  <section class="panel step" data-step="2">
+    <h2>Step 2 — HTTP 402 Challenge</h2>
+    <p><span class="badge err">HTTP 402</span> &nbsp;Payment Required</p>
+    <p class="muted">Exact challenge JSON from the Lean demo:</p>
+    <pre class="json" id="challengeJson"></pre>
+  </section>
+
+  <!-- Step 3 -->
+  <section class="panel step" data-step="3">
+    <h2>Step 3 — Build payment</h2>
+    <p class="muted">Payload JSON built from <code>accepts[0]</code> (exact string, key order matters):</p>
+    <pre class="json" id="payloadJson"></pre>
+    <p><label for="networkInput">Network (tamper control)</label>
+    <input type="text" id="networkInput" value="solana" autocomplete="off" spellcheck="false"></p>
+    <p><label for="signatureInput">Signature (tamper control)</label>
+    <input type="text" id="signatureInput" value="poc-placeholder-not-a-real-signature" autocomplete="off" spellcheck="false"></p>
+    <div class="actions"><button type="button" class="action" id="rebuildBtn">Rebuild header</button></div>
+    <p class="muted" style="margin-top:16px"><code>X-PAYMENT</code> header — base64 of the payload above:</p>
+    <pre id="headerOut"></pre>
+    <p class="muted">Header length: <code id="headerLen"></code> chars (expected 428 with the correct defaults).</p>
+  </section>
+
+  <!-- Step 4 -->
+  <section class="panel step" data-step="4">
+    <h2>Step 4 — Retry + verify (stub)</h2>
+    <p>The client retries <code>GET http://127.0.0.1:8402/paid/report</code> with the <code>X-PAYMENT</code> header. The server runs a JS shape-check mirroring the Lean validator, in order:</p>
+    <ol class="muted">
+      <li>base64 decodes</li>
+      <li><code>x402Version == 1</code></li>
+      <li><code>scheme == "exact"</code></li>
+      <li><code>network == requirements.network</code> (<code>"solana"</code>)</li>
+      <li><code>payload.signature</code> present and non-empty</li>
+    </ol>
+    <p><label for="headerInput">X-PAYMENT header to verify</label>
+    <input type="text" id="headerInput" autocomplete="off" spellcheck="false"></p>
+    <div class="actions">
+      <button type="button" class="action" id="verifyBtn">Run shape-check (stub)</button>
+      <button type="button" class="action" id="garbageBtn">Garbage header</button>
+      <button type="button" class="action" id="restoreBtn">Restore good header</button>
+    </div>
+    <div class="result" id="verifyResult" aria-live="polite">Not run yet. Click “Run shape-check (stub)”.</div>
+  </section>
+
+  <!-- Step 5 -->
+  <section class="panel step" data-step="5">
+    <h2>Step 5 — Paid content</h2>
+    <div id="paidBlocked" class="result err">Locked: Step 4 must ACCEPT first. Run the shape-check in Step 4 — if it rejects (for example after tampering), no content is served.</div>
+    <div id="paidContent" style="display:none">
+      <p><span class="badge ok">HTTP 200</span> &nbsp;Paid content served (stub settlement)</p>
+      <pre class="json" id="paidJson"></pre>
+      <p class="muted">Decoded <code>X-PAYMENT-RESPONSE</code>:</p>
+      <pre class="json" id="paymentResponseJson"></pre>
+    </div>
+  </section>
+
+  <div class="wizard-nav">
+    <button type="button" class="navbtn" id="backBtn">&larr; Back</button>
+    <button type="button" class="navbtn" id="resetBtn">Reset</button>
+    <button type="button" class="navbtn primary" id="nextBtn">Next &rarr;</button>
+  </div>
+
+  <p class="muted" style="margin-top:22px;font-size:.88rem">Source of truth: <code>Poc/X402.lean</code> in this repository. This page works from <code>file://</code> — no frameworks, no CDN, no external assets, no network calls.</p>
+</div>
+
+<script>
+// CORE-BEGIN
+var X402Core = (function () {
+  var REQUIREMENTS = {
+    scheme: "exact",
+    network: "solana",
+    maxAmountRequired: "10000",
+    resource: "http://127.0.0.1:8402/paid/report",
+    description: "Clawd demo market report (PoC)",
+    mimeType: "application/json",
+    payTo: "DemoWa11et111111111111111111111111111111",
+    maxTimeoutSeconds: 60,
+    asset: "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+    extraName: "USD Coin"
+  };
+  var POC_CLIENT = "PocClient1111111111111111111111111111111";
+  var PLACEHOLDER_SIGNATURE = "poc-placeholder-not-a-real-signature";
+  var EXPECTED_HEADER = "eyJ4NDAyVmVyc2lvbiI6IDEsICJzY2hlbWUiOiAiZXhhY3QiLCAibmV0d29yayI6ICJzb2xhbmEiLCAicGF5bG9hZCI6IHsic2lnbmF0dXJlIjogInBvYy1wbGFjZWhvbGRlci1ub3QtYS1yZWFsLXNpZ25hdHVyZSIsICJhdXRob3JpemF0aW9uIjogeyJmcm9tIjogIlBvY0NsaWVudDExMTExMTExMTExMTExMTExMTExMTExMTExMTExMTEiLCAidG8iOiAiRGVtb1dhMTFldDExMTExMTExMTExMTExMTExMTExMTExMTExMTExMSIsICJ2YWx1ZSI6ICIxMDAwMCIsICJhc3NldCI6ICJFUGpGV2RkNUF1ZnFTU3FlTTJxTjF4enliYXBDOEc0d0VHR2tad3lURHQxdiJ9fX0=";
+
+  var CHALLENGE_JSON = [
+    '{',
+    '  "x402Version": 1,',
+    '  "error": "X-PAYMENT header is required",',
+    '  "accepts": [',
+    '    {',
+    '      "scheme": "exact",',
+    '      "network": "solana",',
+    '      "maxAmountRequired": "10000",',
+    '      "resource": "http://127.0.0.1:8402/paid/report",',
+    '      "description": "Clawd demo market report (PoC)",',
+    '      "mimeType": "application/json",',
+    '      "payTo": "DemoWa11et111111111111111111111111111111",',
+    '      "maxTimeoutSeconds": 60,',
+    '      "asset": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",',
+    '      "extra": {',
+    '        "name": "USD Coin",',
+    '        "demo": true',
+    '      }',
+    '    }',
+    '  ]',
+    '}'
+  ].join("\n");
+
+  var PAID_CONTENT_JSON = [
+    '{',
+    '  "report": "Clawd demo market report",',
+    '  "generated_by": "x402-api PoC",',
+    '  "markets": [',
+    '    {',
+    '      "symbol": "SOL",',
+    '      "note": "demo data \u2014 not a live price"',
+    '    },',
+    '    {',
+    '      "symbol": "BTC",',
+    '      "note": "demo data \u2014 not a live price"',
+    '    },',
+    '    {',
+    '      "symbol": "ETH",',
+    '      "note": "demo data \u2014 not a live price"',
+    '    }',
+    '  ],',
+    '  "disclaimer": "Proof-of-concept output. Prices intentionally omitted; this PoC is about the payment flow, not market data."',
+    '}'
+  ].join("\n");
+
+  var PAYMENT_RESPONSE_JSON = '{"success": true, "transaction": "STUB-NO-ONCHAIN-TX", "network": "solana", "payer": "poc-client", "note": "PoC stub \u2014 payment was NOT verified or settled on-chain"}';
+  var PAYMENT_RESPONSE = { success: true, transaction: "STUB-NO-ONCHAIN-TX", network: "solana", payer: "poc-client", note: "PoC stub \u2014 payment was NOT verified or settled on-chain" };
+
+  function jsonEscape(s) {
+    return String(s).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+  }
+
+  // Build the exact payload string. Key order and separators mirror the Lean/Python client.
+  // buildPayload() / buildPayload(network, signature) / buildPayload({network, signature})
+  function buildPayload(network, signature) {
+    if (network && typeof network === "object") {
+      signature = network.signature;
+      network = network.network;
+    }
+    if (network === undefined || network === null) network = REQUIREMENTS.network;
+    if (signature === undefined || signature === null) signature = PLACEHOLDER_SIGNATURE;
+    return '{"x402Version": 1, "scheme": "exact", "network": "' + jsonEscape(network) +
+      '", "payload": {"signature": "' + jsonEscape(signature) +
+      '", "authorization": {"from": "' + POC_CLIENT +
+      '", "to": "' + REQUIREMENTS.payTo +
+      '", "value": "' + REQUIREMENTS.maxAmountRequired +
+      '", "asset": "' + REQUIREMENTS.asset + '"}}}';
+  }
+
+  function utf8Bytes(str) {
+    var bytes = [];
+    for (var i = 0; i < str.length; i++) {
+      var c = str.charCodeAt(i);
+      if (c < 0x80) { bytes.push(c); }
+      else if (c < 0x800) { bytes.push(0xc0 | (c >> 6), 0x80 | (c & 0x3f)); }
+      else if (c >= 0xd800 && c <= 0xdbff && i + 1 < str.length) {
+        var c2 = str.charCodeAt(i + 1);
+        if (c2 >= 0xdc00 && c2 <= 0xdfff) {
+          var cp = 0x10000 + ((c - 0xd800) * 0x400) + (c2 - 0xdc00); i++;
+          bytes.push(0xf0 | (cp >> 18), 0x80 | ((cp >> 12) & 0x3f), 0x80 | ((cp >> 6) & 0x3f), 0x80 | (cp & 0x3f));
+        } else { bytes.push(0xef, 0xbf, 0xbd); }
+      } else { bytes.push(0xe0 | (c >> 12), 0x80 | ((c >> 6) & 0x3f), 0x80 | (c & 0x3f)); }
+    }
+    return bytes;
+  }
+
+  function utf8Decode(bytes) {
+    var out = "", i = 0;
+    while (i < bytes.length) {
+      var b = bytes[i];
+      if (b < 0x80) { out += String.fromCharCode(b); i += 1; }
+      else if (b >= 0xc2 && b <= 0xdf && i + 1 < bytes.length) { out += String.fromCharCode(((b & 0x1f) << 6) | (bytes[i + 1] & 0x3f)); i += 2; }
+      else if (b >= 0xe0 && b <= 0xef && i + 2 < bytes.length) { out += String.fromCharCode(((b & 0x0f) << 12) | ((bytes[i + 1] & 0x3f) << 6) | (bytes[i + 2] & 0x3f)); i += 3; }
+      else if (b >= 0xf0 && b <= 0xf4 && i + 3 < bytes.length) {
+        var cp = ((b & 0x07) << 18) | ((bytes[i + 1] & 0x3f) << 12) | ((bytes[i + 2] & 0x3f) << 6) | (bytes[i + 3] & 0x3f);
+        cp -= 0x10000; out += String.fromCharCode(0xd800 + (cp >> 10), 0xdc00 + (cp & 0x3ff)); i += 4;
+      } else { return null; }
+    }
+    return out;
+  }
+
+  var B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+
+  function encodeBase64(str) {
+    // Primary path: btoa on the exact string's UTF-8 byte string (payload is ASCII, so btoa(payload) directly).
+    if (typeof btoa === "function") {
+      var bs = utf8Bytes(String(str)), bin = "";
+      for (var k = 0; k < bs.length; k++) bin += String.fromCharCode(bs[k]);
+      return btoa(bin);
+    }
+    var bytes = utf8Bytes(String(str)), out = "", i;
+    for (i = 0; i < bytes.length; i += 3) {
+      var a = bytes[i], b = i + 1 < bytes.length ? bytes[i + 1] : 0, c = i + 2 < bytes.length ? bytes[i + 2] : 0;
+      out += B64.charAt(a >> 2);
+      out += B64.charAt(((a & 3) << 4) | (b >> 4));
+      out += i + 1 < bytes.length ? B64.charAt(((b & 15) << 2) | (c >> 6)) : "=";
+      out += i + 2 < bytes.length ? B64.charAt(c & 63) : "=";
+    }
+    return out;
+  }
+
+  function decodeBase64(str) {
+    if (typeof str !== "string") return null;
+    var s = str.replace(/\s+/g, "");
+    // Strict shape: the canonical good header has no padding, but tampered payloads may.
+    // Garbage (characters outside the alphabet, bad length) must fail.
+    if (s.length === 0 || s.length % 4 !== 0) return null;
+    if (!/^[A-Za-z0-9+/]+={0,2}$/.test(s)) return null;
+    var pad = 0;
+    if (s.charAt(s.length - 1) === "=") pad++;
+    if (s.charAt(s.length - 2) === "=") pad++;
+    var bytes = [];
+    for (var i = 0; i < s.length; i += 4) {
+      var n = 0, j;
+      for (j = 0; j < 4; j++) {
+        var ch = s.charAt(i + j);
+        n = (n << 6) | (ch === "=" ? 0 : B64.indexOf(ch));
+      }
+      bytes.push((n >> 16) & 255);
+      if (s.charAt(i + 2) !== "=") bytes.push((n >> 8) & 255);
+      if (s.charAt(i + 3) !== "=") bytes.push(n & 255);
+    }
+    // Byte count is already exact: conditional pushes above skip padded slots.
+    return utf8Decode(bytes);
+  }
+
+  // Shape-check mirroring the Lean validator, checks in order.
+  function validateHeader(header, requirements) {
+    var req = requirements || REQUIREMENTS;
+    function reject(reason) { return { ok: false, accepted: false, valid: false, reason: reason, error: reason }; }
+    function accept(decoded, parsed) { return { ok: true, accepted: true, valid: true, reason: "shape ok (STUB: not verified on-chain)", decoded: decoded, payload: parsed, parsed: parsed }; }
+    if (typeof header !== "string" || header.length === 0) return reject("missing X-PAYMENT header");
+    var decoded = decodeBase64(header);
+    if (decoded === null) return reject("invalid base64: header does not decode");
+    var parsed;
+    try { parsed = JSON.parse(decoded); } catch (e) { return reject("invalid JSON: decoded header is not valid JSON"); }
+    if (!parsed || typeof parsed !== "object") return reject("invalid payload: decoded header is not a JSON object");
+    if (parsed.x402Version !== 1) return reject("wrong x402Version: expected 1, got " + JSON.stringify(parsed.x402Version));
+    if (parsed.scheme !== "exact") return reject('wrong scheme: expected "exact", got ' + JSON.stringify(parsed.scheme));
+    if (parsed.network !== req.network) return reject('wrong network: expected "' + req.network + '", got ' + JSON.stringify(parsed.network));
+    var sig = parsed.payload && typeof parsed.payload === "object" ? parsed.payload.signature : undefined;
+    if (typeof sig !== "string" || sig.length === 0) return reject("missing signature: payload.signature is absent or empty");
+    return accept(decoded, parsed);
+  }
+
+  return {
+    REQUIREMENTS: REQUIREMENTS,
+    requirements: REQUIREMENTS,
+    POC_CLIENT: POC_CLIENT,
+    pocClient: POC_CLIENT,
+    PLACEHOLDER_SIGNATURE: PLACEHOLDER_SIGNATURE,
+    placeholderSignature: PLACEHOLDER_SIGNATURE,
+    EXPECTED_HEADER: EXPECTED_HEADER,
+    expectedHeader: EXPECTED_HEADER,
+    CHALLENGE_JSON: CHALLENGE_JSON,
+    challengeJson: CHALLENGE_JSON,
+    PAID_CONTENT_JSON: PAID_CONTENT_JSON,
+    paidContentJson: PAID_CONTENT_JSON,
+    PAYMENT_RESPONSE_JSON: PAYMENT_RESPONSE_JSON,
+    paymentResponseJson: PAYMENT_RESPONSE_JSON,
+    PAYMENT_RESPONSE: PAYMENT_RESPONSE,
+    buildPayload: buildPayload,
+    buildPayloadString: buildPayload,
+    buildPaymentPayload: buildPayload,
+    encodeBase64: encodeBase64,
+    b64Encode: encodeBase64,
+    base64Encode: encodeBase64,
+    decodeBase64: decodeBase64,
+    b64Decode: decodeBase64,
+    base64Decode: decodeBase64,
+    validateHeader: validateHeader,
+    validate: validateHeader,
+    validator: validateHeader,
+    validatePaymentHeader: validateHeader
+  };
+})();
+// CORE-END
+</script>
+
+<script>
+(function () {
+  var current = 1, total = 5, accepted = false;
+  var els = {
+    challenge: document.getElementById('challengeJson'),
+    payload: document.getElementById('payloadJson'),
+    headerOut: document.getElementById('headerOut'),
+    headerLen: document.getElementById('headerLen'),
+    network: document.getElementById('networkInput'),
+    signature: document.getElementById('signatureInput'),
+    headerInput: document.getElementById('headerInput'),
+    result: document.getElementById('verifyResult'),
+    paidBlocked: document.getElementById('paidBlocked'),
+    paidContent: document.getElementById('paidContent'),
+    paidJson: document.getElementById('paidJson'),
+    paymentResponseJson: document.getElementById('paymentResponseJson')
+  };
+  els.challenge.textContent = X402Core.CHALLENGE_JSON;
+  els.paidJson.textContent = X402Core.PAID_CONTENT_JSON;
+  els.paymentResponseJson.textContent = X402Core.PAYMENT_RESPONSE_JSON;
+
+  function currentPayload() { return X402Core.buildPayload(els.network.value, els.signature.value); }
+  function currentHeader() { return X402Core.encodeBase64(currentPayload()); }
+
+  function rebuild() {
+    var p = currentPayload(), h = X402Core.encodeBase64(p);
+    els.payload.textContent = p;
+    els.headerOut.textContent = h;
+    els.headerLen.textContent = String(h.length);
+    els.headerInput.value = h;
+    accepted = false; updatePaid();
+    return h;
+  }
+  function showStep(n) {
+    current = Math.max(1, Math.min(total, n));
+    document.querySelectorAll('[data-step]').forEach(function (s) { s.classList.toggle('active', Number(s.getAttribute('data-step')) === current); });
+    document.querySelectorAll('[data-step-btn]').forEach(function (b) { b.classList.toggle('active', Number(b.getAttribute('data-step-btn')) === current); });
+    document.getElementById('backBtn').disabled = current === 1;
+    document.getElementById('nextBtn').textContent = current === total ? 'Done' : 'Next \u2192';
+  }
+  function updatePaid() {
+    els.paidBlocked.style.display = accepted ? 'none' : 'block';
+    els.paidContent.style.display = accepted ? 'block' : 'none';
+  }
+  function runVerify() {
+    var r = X402Core.validateHeader(els.headerInput.value.trim());
+    accepted = !!r.ok;
+    els.result.className = 'result ' + (r.ok ? 'ok' : 'err');
+    els.result.textContent = r.ok ? 'ACCEPT \u2014 shape ok (STUB: not verified on-chain)\n\nDecoded payload:\n' + (r.decoded || '') : 'REJECT \u2014 ' + r.reason;
+    updatePaid();
+    return r;
+  }
+  document.querySelectorAll('[data-step-btn]').forEach(function (b) { b.addEventListener('click', function () { showStep(Number(b.getAttribute('data-step-btn'))); }); });
+  document.getElementById('nextBtn').addEventListener('click', function () { if (current < total) showStep(current + 1); });
+  document.getElementById('backBtn').addEventListener('click', function () { if (current > 1) showStep(current - 1); });
+  document.getElementById('resetBtn').addEventListener('click', function () {
+    els.network.value = 'solana'; els.signature.value = X402Core.PLACEHOLDER_SIGNATURE;
+    rebuild(); els.result.className = 'result'; els.result.textContent = 'Not run yet. Click \u201cRun shape-check (stub)\u201d.'; showStep(1);
+  });
+  document.getElementById('rebuildBtn').addEventListener('click', rebuild);
+  els.network.addEventListener('input', rebuild);
+  els.signature.addEventListener('input', rebuild);
+  document.getElementById('verifyBtn').addEventListener('click', runVerify);
+  document.getElementById('garbageBtn').addEventListener('click', function () { els.headerInput.value = '!!!not-base64-garbage!!!'; runVerify(); });
+  document.getElementById('restoreBtn').addEventListener('click', function () { rebuild(); runVerify(); });
+  rebuild(); showStep(1);
+})();
+</script>
+</body>
+</html>

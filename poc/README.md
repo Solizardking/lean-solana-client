@@ -141,6 +141,43 @@ Quotes and guards only, built on `Poc.Amm`'s fixed API. Three tokens
   and signed/submitted by the usual gated path — none of that happens
   here. Pool snapshots are static; no MEV/sandwich modeling.
 
+## Front ends — `poc/web/`
+
+Each PoC has a small static front end in [`web/`](web/): one self-contained
+HTML page per app plus an [`index.html`](web/index.html) linking all five.
+No build step, no frameworks, no CDN — open `poc/web/index.html` in any
+browser (double-click / `file://` works), or serve the folder with any
+static server, e.g. `python3 -m http.server -d poc/web`.
+
+- `perps.html` — feed sample marks, open paper longs/shorts with leverage,
+  tick the funding clock, close positions. Replays the Lean demo exactly
+  (SOL long closes at +$99.90).
+- `x402.html` — a five-step walk through the 402 flow with the real
+  challenge JSON, the exact payment payload, and the 428-char `X-PAYMENT`
+  header (byte-identical to the Lean/Python PoCs), including tamper
+  controls that make the stub validator reject.
+- `airdrop.html` — edit the recipient list, compute the SHA-256 Merkle
+  root in the browser (SubtleCrypto), generate/verify inclusion proofs,
+  and flip a tamper toggle to watch verification fail. The canonical
+  5-recipient example reproduces the Lean root `84e5ab90…`.
+- `amm.html` — live constant-product simulator with a fee slider, a k
+  readout that only grows on swaps, and an x·y=k curve plot; "Replay the
+  Lean demo" reproduces the binary's six-step scenario state-for-state.
+  The four proven theorems are stated on the page.
+- `swap.html` — direct vs two-hop quotes on the `Poc/Swap.lean` pools
+  (two-hop 828 beats direct 499 against the shallow pool; the deep pool
+  flips the pick), exact-out inversion (500 C needs 561 A), and the
+  slippage/deadline/zero-amount guards with their rejection strings.
+
+Honesty, same as the Lean side: these pages are interactive front ends
+for the Lean models. The Lean binaries remain the source of truth; each
+page's JS mirrors the Lean arithmetic (BigInt, truncating/floor division)
+but is not itself verified. Nothing here touches a wallet, signs, or
+talks to any network. The JS cores were checked in node against the Lean
+test vectors — perps 25/25, x402 payload/header byte-exact, airdrop
+23/23 (root + both proof vectors), AMM 44/44 (full demo sequence), swap
+15/15 — all matching.
+
 ## What's next, if these grow up
 
 - Perps: plug the stdin feed boundary into the client's RPC layer.

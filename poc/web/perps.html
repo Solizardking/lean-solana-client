@@ -1,0 +1,556 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lean Perps Paper Desk — PoC front end</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px 16px 48px;
+    background: #0b0b14; color: #e8e8f0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; }
+  nav { margin-bottom: 18px; }
+  nav a { color: #9a9ab0; text-decoration: none; font-size: 14px; }
+  nav a:hover { color: #14F195; }
+  h1 {
+    margin: 0 0 6px; font-size: 28px; line-height: 1.2;
+    background: linear-gradient(90deg,#9945FF,#14F195);
+    -webkit-background-clip: text; background-clip: text;
+    -webkit-text-fill-color: transparent; color: transparent;
+  }
+  h2 { margin: 0 0 12px; font-size: 17px; }
+  .rule { height: 3px; border-radius: 2px; margin: 10px 0 20px;
+    background: linear-gradient(90deg,#9945FF,#14F195); }
+  .sub { color: #9a9ab0; margin: 0 0 18px; font-size: 14px; }
+  .panel {
+    background: #14141f; border: 1px solid #26263a; border-radius: 10px;
+    padding: 16px 18px; margin-bottom: 16px;
+  }
+  .banner { border-color: #9945FF; }
+  .banner strong { color: #14F195; }
+  .banner p { margin: 0; font-size: 14px; line-height: 1.55; color: #e8e8f0; }
+  .acct { display: flex; flex-wrap: wrap; gap: 10px 28px; }
+  .acct .item { min-width: 120px; }
+  .acct .label { display: block; color: #9a9ab0; font-size: 12px;
+    text-transform: uppercase; letter-spacing: .06em; margin-bottom: 3px; }
+  .num, td.num, input, select, code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+  .acct .val { font-size: 17px; }
+  .neg { color: #ff5c7a; }
+  .pos { color: #14F195; }
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { text-align: right; padding: 7px 8px; border-bottom: 1px solid #26263a; }
+  th { color: #9a9ab0; font-weight: 600; font-size: 12px;
+    text-transform: uppercase; letter-spacing: .05em; }
+  th:first-child, td:first-child, th.l, td.l { text-align: left; }
+  tr:last-child td { border-bottom: none; }
+  .long { color: #14F195; }
+  .short { color: #ff5c7a; }
+  label { color: #9a9ab0; font-size: 13px; display: block; margin-bottom: 4px; }
+  input, select {
+    background: #0b0b14; color: #e8e8f0; border: 1px solid #26263a;
+    border-radius: 6px; padding: 8px 10px; font-size: 14px; width: 100%;
+  }
+  input:focus, select:focus { outline: 2px solid #9945FF; outline-offset: 0; border-color: #9945FF; }
+  .row { display: flex; flex-wrap: wrap; gap: 12px; align-items: end; }
+  .row .field { flex: 1 1 130px; }
+  .row .field.narrow { flex: 0 1 130px; }
+  button {
+    background: #9945FF; color: #fff; border: none; border-radius: 6px;
+    padding: 9px 16px; font-size: 14px; cursor: pointer; font-family: inherit;
+  }
+  button:hover { filter: brightness(1.15); }
+  button.secondary { background: #14141f; border: 1px solid #26263a; color: #e8e8f0; }
+  button.demo { background: linear-gradient(90deg,#9945FF,#14F195); color: #0b0b14; font-weight: 700; }
+  button.close-btn { padding: 5px 12px; font-size: 13px; }
+  .msg { min-height: 20px; font-size: 14px; margin-top: 10px; }
+  .msg.err { color: #ff5c7a; }
+  .msg.ok { color: #14F195; }
+  #log {
+    margin: 0; padding: 0; list-style: none; font-size: 13px; line-height: 1.7;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    color: #9a9ab0; max-height: 260px; overflow-y: auto;
+  }
+  #log li b { color: #e8e8f0; font-weight: 400; }
+  .empty { color: #9a9ab0; text-align: left !important; }
+  .hint { color: #9a9ab0; font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><a href="index.html">&larr; all PoCs</a></nav>
+
+  <h1>Perps Paper Desk</h1>
+  <div class="rule"></div>
+  <p class="sub">Interactive front end for the Lean model in <code>Poc/Perps.lean</code> — isolated-margin perpetuals, paper trading only.</p>
+
+  <div class="panel banner">
+    <p><strong>Honesty first:</strong> this page is only an interactive front end for the
+    Lean model in <code>Poc/Perps.lean</code>. The Lean binary is the source of truth.
+    The JavaScript below mirrors the Lean integer math, but it is <em>not</em> itself verified.
+    This is paper trading only — nothing here touches a wallet, signs anything, or talks to
+    any network or mainnet. Marks are sample or user-entered values, not live prices.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Account</h2>
+    <div class="acct">
+      <div class="item"><span class="label">Balance</span><span class="val num" id="acct-balance">—</span></div>
+      <div class="item"><span class="label">Margin in use</span><span class="val num" id="acct-used">—</span></div>
+      <div class="item"><span class="label">Free margin</span><span class="val num" id="acct-free">—</span></div>
+      <div class="item"><span class="label">Realized PnL</span><span class="val num" id="acct-realized">—</span></div>
+      <div class="item"><span class="label">Open positions</span><span class="val num" id="acct-count">—</span></div>
+      <div class="item"><span class="label">Desk clock</span><span class="val num" id="acct-clock">—</span></div>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>Market price feeds</h2>
+    <table>
+      <thead>
+        <tr><th class="l">Symbol</th><th>Mark ($)</th><th>Funding (ppm/hr)</th><th></th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td class="l">SOL</td>
+          <td><input id="mark-SOL" type="text" inputmode="decimal" value="100.00" aria-label="SOL mark in dollars"></td>
+          <td><input id="fund-SOL" type="text" inputmode="numeric" value="10" aria-label="SOL funding ppm per hour"></td>
+          <td><button class="secondary" data-feed="SOL">Feed price</button></td>
+        </tr>
+        <tr>
+          <td class="l">BTC</td>
+          <td><input id="mark-BTC" type="text" inputmode="decimal" value="60000.00" aria-label="BTC mark in dollars"></td>
+          <td><input id="fund-BTC" type="text" inputmode="numeric" value="10" aria-label="BTC funding ppm per hour"></td>
+          <td><button class="secondary" data-feed="BTC">Feed price</button></td>
+        </tr>
+      </tbody>
+    </table>
+    <p class="hint">Prefilled with the Lean demo scenario (SOL $100.00 @ 10 ppm/hr, BTC $60000.00 @ 10 ppm/hr). Editing a mark re-marks every open position on that symbol. Funding is applied flat at the current rate over the hours held, exactly as the Lean model does.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Open a paper position</h2>
+    <div class="row">
+      <div class="field narrow">
+        <label for="open-sym">Symbol</label>
+        <select id="open-sym"><option>SOL</option><option>BTC</option></select>
+      </div>
+      <div class="field narrow">
+        <label for="open-side">Side</label>
+        <select id="open-side"><option value="long">long</option><option value="short">short</option></select>
+      </div>
+      <div class="field">
+        <label for="open-notional">Notional ($)</label>
+        <input id="open-notional" type="text" inputmode="decimal" value="1000">
+      </div>
+      <div class="field narrow">
+        <label for="open-lev">Leverage (x)</label>
+        <input id="open-lev" type="text" inputmode="numeric" value="5">
+      </div>
+      <div class="field narrow">
+        <button id="open-btn">Open position</button>
+      </div>
+    </div>
+    <div class="msg" id="open-msg"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Desk controls</h2>
+    <div class="row">
+      <div class="field narrow">
+        <label for="tick-hours">Tick hours</label>
+        <input id="tick-hours" type="text" inputmode="numeric" value="1">
+      </div>
+      <div class="field narrow">
+        <button id="tick-btn" class="secondary">Tick (advance clock)</button>
+      </div>
+      <div class="field">
+        <button id="demo-btn" class="demo">Run the Lean demo script</button>
+      </div>
+      <div class="field narrow">
+        <button id="reset-btn" class="secondary">Reset desk</button>
+      </div>
+    </div>
+    <p class="hint">The demo replays the exact Lean demo: price SOL $100, price BTC $60000, open SOL long $1000 @ 5x, open BTC short $5000 @ 2x, tick 10h, price SOL $110 — then stops so you can close position #1 yourself from the table below (the Lean script's own close realizes +$99.90, leaving the account at $10099.90).</p>
+    <div class="msg" id="desk-msg"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Open positions</h2>
+    <table>
+      <thead>
+        <tr>
+          <th class="l">#</th><th class="l">Symbol</th><th class="l">Side</th>
+          <th>Notional</th><th>Lev</th><th>Entry</th><th>Mark</th>
+          <th>Price PnL</th><th>Funding</th><th>Total</th><th>Liq est.</th><th>Margin</th><th></th>
+        </tr>
+      </thead>
+      <tbody id="pos-body"></tbody>
+    </table>
+    <p class="hint">Liquidation price is a display-only estimate (<code>entry·(lev∓1)/lev</code>), not enforced — same as the Lean model. Funding accrues over (desk clock − opened hour).</p>
+  </div>
+
+  <div class="panel">
+    <h2>Desk log</h2>
+    <ul id="log"></ul>
+  </div>
+</div>
+
+<script>
+// CORE-BEGIN
+"use strict";
+globalThis.PerpsCore = (function () {
+  var MICRO = 1000000n;
+  var START_BALANCE_MICRO = 10000n * MICRO; // $10,000.00
+
+  function signOf(side) { return side === "short" ? -1n : 1n; }
+
+  // pricePnl = sign * (notional * (mark - entry) / entry); BigInt division
+  // truncates toward zero, matching Lean's Int division. Sign outside.
+  function pricePnl(side, notional, entry, mark) {
+    notional = BigInt(notional); entry = BigInt(entry); mark = BigInt(mark);
+    return signOf(side) * (notional * (mark - entry) / entry);
+  }
+
+  // fundingPnl = -sign * (fundingPpm * notional * hours / 1_000_000)
+  function fundingPnl(side, fundingPpm, notional, hours) {
+    fundingPpm = BigInt(fundingPpm); notional = BigInt(notional); hours = BigInt(hours);
+    return -signOf(side) * (fundingPpm * notional * hours / MICRO);
+  }
+
+  function marginOf(notional, lev) {
+    return BigInt(notional) / BigInt(lev);
+  }
+
+  // long: entry*(lev-1)/lev ; short: entry*(lev+1)/lev
+  function liqPrice(side, lev, entry) {
+    lev = BigInt(lev); entry = BigInt(entry);
+    return side === "short" ? entry * (lev + 1n) / lev : entry * (lev - 1n) / lev;
+  }
+
+  // Lean fmtMicro: dollars with cents truncated (never rounded).
+  function fmtMicro(v) {
+    v = BigInt(v);
+    var neg = v < 0n;
+    var a = neg ? -v : v;
+    var cents = (a % MICRO) / 10000n;
+    var cs = cents < 10n ? "0" + cents.toString() : cents.toString();
+    return (neg ? "-" : "") + "$" + (a / MICRO).toString() + "." + cs;
+  }
+  function fmtSigned(v) {
+    v = BigInt(v);
+    return v > 0n ? "+" + fmtMicro(v) : fmtMicro(v);
+  }
+
+  function createDesk() {
+    return {
+      balanceMicro: START_BALANCE_MICRO,
+      realizedMicro: 0n,
+      nextId: 1,
+      clockHours: 0n,
+      markets: {},   // sym -> { sym, markMicro, fundingPpmPerHour }
+      positions: []  // { id, sym, side, notionalMicro, lev, entryMicro, marginMicro, openedHour }
+    };
+  }
+
+  function getMarket(desk, sym) {
+    return Object.prototype.hasOwnProperty.call(desk.markets, sym) ? desk.markets[sym] : null;
+  }
+
+  function setPrice(desk, sym, markMicro, fundingPpm) {
+    desk.markets[sym] = { sym: sym, markMicro: BigInt(markMicro), fundingPpmPerHour: BigInt(fundingPpm) };
+    return desk;
+  }
+
+  function usedMargin(desk) {
+    var acc = 0n;
+    for (var i = 0; i < desk.positions.length; i++) acc += desk.positions[i].marginMicro;
+    return acc;
+  }
+  function freeMargin(desk) { return desk.balanceMicro - usedMargin(desk); }
+
+  function tick(desk, hours) {
+    hours = BigInt(hours);
+    if (hours <= 0n) return desk;
+    desk.clockHours += hours;
+    return desk;
+  }
+
+  function openPos(desk, sym, side, notional, lev) {
+    notional = BigInt(notional); lev = BigInt(lev);
+    if (lev < 1n) return { ok: false, error: "leverage must be >= 1, got " + lev.toString() };
+    if (notional <= 0n) return { ok: false, error: "notional must be positive, got " + notional.toString() };
+    var m = getMarket(desk, sym);
+    if (!m) return { ok: false, error: "no price for " + sym + " - feed a price first" };
+    if (m.markMicro <= 0n) return { ok: false, error: "mark for " + sym + " must be positive, got " + m.markMicro.toString() };
+    var margin = marginOf(notional, lev);
+    if (margin > freeMargin(desk)) {
+      return { ok: false, error: "insufficient paper margin: need " + margin.toString() +
+               " micro, free " + freeMargin(desk).toString() + " micro" };
+    }
+    var pos = {
+      id: desk.nextId, sym: sym, side: side, notionalMicro: notional, lev: lev,
+      entryMicro: m.markMicro, marginMicro: margin, openedHour: desk.clockHours
+    };
+    desk.positions.push(pos);
+    desk.nextId += 1;
+    return { ok: true, id: pos.id, position: pos };
+  }
+
+  function posPricePnl(desk, p) {
+    var m = getMarket(desk, p.sym);
+    if (!m) return 0n;
+    return pricePnl(p.side, p.notionalMicro, p.entryMicro, m.markMicro);
+  }
+  function posFundingPnl(desk, p) {
+    var m = getMarket(desk, p.sym);
+    if (!m) return 0n;
+    return fundingPnl(p.side, m.fundingPpmPerHour, p.notionalMicro, desk.clockHours - p.openedHour);
+  }
+  function posTotalPnl(desk, p) { return posPricePnl(desk, p) + posFundingPnl(desk, p); }
+
+  function closePos(desk, id) {
+    var idx = -1;
+    for (var i = 0; i < desk.positions.length; i++) {
+      if (desk.positions[i].id === Number(id)) { idx = i; break; }
+    }
+    if (idx < 0) return { ok: false, error: "no open position #" + id };
+    var p = desk.positions[idx];
+    if (!getMarket(desk, p.sym)) return { ok: false, error: "no price for " + p.sym + " - cannot mark the close" };
+    var total = posTotalPnl(desk, p);
+    desk.balanceMicro += total;
+    desk.realizedMicro += total;
+    desk.positions.splice(idx, 1);
+    return { ok: true, id: p.id, total: total };
+  }
+
+  // The Lean demo, up to (but not including) the close of position #1:
+  // price SOL 100 @10ppm, price BTC 60000 @10ppm, open SOL long $1000 @5x,
+  // open BTC short $5000 @2x, tick 10h, price SOL 110 @10ppm.
+  function applyDemo(desk) {
+    setPrice(desk, "SOL", 100000000n, 10n);
+    setPrice(desk, "BTC", 60000000000n, 10n);
+    openPos(desk, "SOL", "long", 1000000000n, 5n);
+    openPos(desk, "BTC", "short", 5000000000n, 2n);
+    tick(desk, 10n);
+    setPrice(desk, "SOL", 110000000n, 10n);
+    return desk;
+  }
+
+  return {
+    MICRO: MICRO,
+    START_BALANCE_MICRO: START_BALANCE_MICRO,
+    signOf: signOf,
+    pricePnl: pricePnl,
+    fundingPnl: fundingPnl,
+    marginOf: marginOf,
+    liqPrice: liqPrice,
+    fmtMicro: fmtMicro,
+    fmtSigned: fmtSigned,
+    createDesk: createDesk,
+    getMarket: getMarket,
+    setPrice: setPrice,
+    usedMargin: usedMargin,
+    freeMargin: freeMargin,
+    tick: tick,
+    openPos: openPos,
+    posPricePnl: posPricePnl,
+    posFundingPnl: posFundingPnl,
+    posTotalPnl: posTotalPnl,
+    closePos: closePos,
+    applyDemo: applyDemo
+  };
+})();
+// CORE-END
+</script>
+
+<script>
+(function () {
+  var C = window.PerpsCore;
+  var desk = C.createDesk();
+
+  function $(id) { return document.getElementById(id); }
+
+  // Parse a dollar string like "100", "100.5", "100.00" into micro BigInt
+  // without ever using floats. Returns null on malformed input.
+  function parseMoneyToMicro(s) {
+    s = String(s).trim();
+    var m = /^(-?)(\d+)(?:\.(\d{1,6}))?$/.exec(s);
+    if (!m) return null;
+    var frac = (m[3] || "").padEnd(6, "0");
+    var v = BigInt(m[2]) * 1000000n + BigInt(frac || "0");
+    return m[1] === "-" ? -v : v;
+  }
+  function parseBigIntStrict(s) {
+    s = String(s).trim();
+    if (!/^-?\d+$/.test(s)) return null;
+    return BigInt(s);
+  }
+
+  function log(html) {
+    var li = document.createElement("li");
+    li.innerHTML = html;
+    $("log").appendChild(li);
+    li.scrollIntoView({ block: "nearest" });
+  }
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function setMsg(id, text, cls) {
+    var el = $(id);
+    el.textContent = text;
+    el.className = "msg" + (cls ? " " + cls : "");
+  }
+  function moneyCell(v) {
+    var cls = v < 0n ? "neg" : (v > 0n ? "pos" : "");
+    return '<td class="num ' + cls + '">' + C.fmtSigned(v) + "</td>";
+  }
+
+  function render() {
+    $("acct-balance").textContent = C.fmtMicro(desk.balanceMicro);
+    $("acct-used").textContent = C.fmtMicro(C.usedMargin(desk));
+    $("acct-free").textContent = C.fmtMicro(C.freeMargin(desk));
+    var r = $("acct-realized");
+    r.textContent = C.fmtSigned(desk.realizedMicro);
+    r.className = "val num" + (desk.realizedMicro < 0n ? " neg" : (desk.realizedMicro > 0n ? " pos" : ""));
+    $("acct-count").textContent = String(desk.positions.length);
+    $("acct-clock").textContent = desk.clockHours.toString() + "h";
+
+    var body = $("pos-body");
+    body.innerHTML = "";
+    if (desk.positions.length === 0) {
+      var tr = document.createElement("tr");
+      tr.innerHTML = '<td class="empty" colspan="13">No open paper positions.</td>';
+      body.appendChild(tr);
+      return;
+    }
+    desk.positions.forEach(function (p) {
+      var m = C.getMarket(desk, p.sym);
+      var pp = C.posPricePnl(desk, p);
+      var fp = C.posFundingPnl(desk, p);
+      var tr = document.createElement("tr");
+      tr.innerHTML =
+        '<td class="l num">#' + p.id + "</td>" +
+        '<td class="l">' + esc(p.sym) + "</td>" +
+        '<td class="l ' + p.side + '">' + p.side + "</td>" +
+        '<td class="num">' + C.fmtMicro(p.notionalMicro) + "</td>" +
+        '<td class="num">' + p.lev.toString() + "x</td>" +
+        '<td class="num">' + C.fmtMicro(p.entryMicro) + "</td>" +
+        '<td class="num">' + (m ? C.fmtMicro(m.markMicro) : "—") + "</td>" +
+        moneyCell(pp) + moneyCell(fp) + moneyCell(pp + fp) +
+        '<td class="num">' + C.fmtMicro(C.liqPrice(p.side, p.lev, p.entryMicro)) + "</td>" +
+        '<td class="num">' + C.fmtMicro(p.marginMicro) + "</td>" +
+        '<td><button class="close-btn" data-close="' + p.id + '">Close</button></td>';
+      body.appendChild(tr);
+    });
+  }
+
+  function feedFromInputs(sym, silent) {
+    var mark = parseMoneyToMicro($("mark-" + sym).value);
+    var fund = parseBigIntStrict($("fund-" + sym).value);
+    if (mark === null || fund === null) {
+      if (!silent) setMsg("desk-msg", "Bad feed for " + sym + ": mark must be dollars (up to 6 decimals) and funding an integer ppm/hr.", "err");
+      return false;
+    }
+    C.setPrice(desk, sym, mark, fund);
+    log("<b>PRICE " + esc(sym) + "</b>: mark " + C.fmtMicro(mark) + ", funding " + fund.toString() + " ppm/hr");
+    return true;
+  }
+
+  document.querySelectorAll("[data-feed]").forEach(function (btn) {
+    btn.addEventListener("click", function () {
+      if (feedFromInputs(btn.getAttribute("data-feed"))) {
+        setMsg("desk-msg", "", "");
+        render();
+      }
+    });
+  });
+  // Re-mark live when a feed input changes.
+  ["SOL", "BTC"].forEach(function (sym) {
+    ["mark-" + sym, "fund-" + sym].forEach(function (id) {
+      $(id).addEventListener("change", function () { feedFromInputs(sym, true); render(); });
+    });
+  });
+
+  $("open-btn").addEventListener("click", function () {
+    var sym = $("open-sym").value;
+    var side = $("open-side").value;
+    var notional = parseMoneyToMicro($("open-notional").value);
+    var lev = parseBigIntStrict($("open-lev").value);
+    if (notional === null) { setMsg("open-msg", "Notional must be a dollar amount (up to 6 decimals).", "err"); return; }
+    if (lev === null) { setMsg("open-msg", "Leverage must be a whole number.", "err"); return; }
+    var r = C.openPos(desk, sym, side, notional, lev);
+    if (!r.ok) { setMsg("open-msg", "OPEN REJECTED: " + r.error, "err"); return; }
+    var p = r.position;
+    setMsg("open-msg", "Opened paper position #" + p.id + ".", "ok");
+    log("<b>OPENED</b> paper position #" + p.id + ": " + p.side + " " + esc(p.sym) +
+        " notional " + C.fmtMicro(p.notionalMicro) + " @ " + p.lev.toString() + "x, entry " +
+        C.fmtMicro(p.entryMicro) + ", margin " + C.fmtMicro(p.marginMicro) +
+        ", approx liq " + C.fmtMicro(C.liqPrice(p.side, p.lev, p.entryMicro)));
+    render();
+  });
+
+  $("pos-body").addEventListener("click", function (ev) {
+    var btn = ev.target.closest("[data-close]");
+    if (!btn) return;
+    var id = Number(btn.getAttribute("data-close"));
+    var r = C.closePos(desk, id);
+    if (!r.ok) { setMsg("desk-msg", "CLOSE REJECTED: " + r.error, "err"); return; }
+    setMsg("desk-msg", "Closed position #" + id + ", realized " + C.fmtSigned(r.total) + ".", "ok");
+    log("<b>CLOSED</b> paper position #" + id + ": realized " + C.fmtSigned(r.total) +
+        " | new paper balance " + C.fmtMicro(desk.balanceMicro));
+    render();
+  });
+
+  $("tick-btn").addEventListener("click", function () {
+    var h = parseBigIntStrict($("tick-hours").value);
+    if (h === null || h <= 0n) { setMsg("desk-msg", "Tick needs a positive whole number of hours.", "err"); return; }
+    C.tick(desk, h);
+    setMsg("desk-msg", "", "");
+    log("<b>TICK</b> +" + h.toString() + "h (desk clock " + desk.clockHours.toString() + "h; funding accrues on open positions)");
+    render();
+  });
+
+  $("demo-btn").addEventListener("click", function () {
+    desk = C.createDesk();
+    $("mark-SOL").value = "100.00"; $("fund-SOL").value = "10";
+    $("mark-BTC").value = "60000.00"; $("fund-BTC").value = "10";
+    log("<b>=== Lean demo script (sample marks) ===</b>");
+    C.setPrice(desk, "SOL", 100000000n, 10n);
+    log("<b>PRICE SOL</b>: mark $100.00, funding 10 ppm/hr");
+    C.setPrice(desk, "BTC", 60000000000n, 10n);
+    log("<b>PRICE BTC</b>: mark $60000.00, funding 10 ppm/hr");
+    var r1 = C.openPos(desk, "SOL", "long", 1000000000n, 5n);
+    log("<b>OPENED</b> paper position #" + r1.id + ": long SOL notional $1000.00 @ 5x, entry $100.00, margin $200.00, approx liq $80.00");
+    var r2 = C.openPos(desk, "BTC", "short", 5000000000n, 2n);
+    log("<b>OPENED</b> paper position #" + r2.id + ": short BTC notional $5000.00 @ 2x, entry $60000.00, margin $2500.00, approx liq $90000.00");
+    C.tick(desk, 10n);
+    log("<b>TICK</b> +10h (desk clock 10h; funding accrues on open positions)");
+    C.setPrice(desk, "SOL", 110000000n, 10n);
+    $("mark-SOL").value = "110.00";
+    log("<b>PRICE SOL</b>: mark $110.00, funding 10 ppm/hr");
+    setMsg("desk-msg", "Demo loaded. Now close position #1 from the table — it should realize +$99.90 and leave the balance at $10099.90.", "ok");
+    render();
+  });
+
+  $("reset-btn").addEventListener("click", function () {
+    desk = C.createDesk();
+    feedFromInputs("SOL", true);
+    feedFromInputs("BTC", true);
+    setMsg("desk-msg", "", "");
+    setMsg("open-msg", "", "");
+    log("<b>RESET</b>: paper account back to " + C.fmtMicro(C.START_BALANCE_MICRO) + " (markets re-fed from the inputs above)");
+    render();
+  });
+
+  // Initial state: feed the prefilled demo-scenario marks so the desk is usable immediately.
+  feedFromInputs("SOL", true);
+  feedFromInputs("BTC", true);
+  log("Paper account ready: balance " + C.fmtMicro(desk.balanceMicro) + ". Paper only — no wallet, no signing, no network.");
+  render();
+})();
+</script>
+</body>
+</html>

@@ -1,0 +1,329 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Swap Router PoC — Lean Solana Client</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; background:#0b0b14; color:#e8e8f0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:960px; margin:0 auto; padding:24px 16px 48px; }
+  nav a { color:#14F195; text-decoration:none; font-size:14px; }
+  nav a:hover { text-decoration:underline; }
+  h1 { font-size:28px; margin:16px 0 4px; }
+  h1 .grad { background:linear-gradient(90deg,#9945FF,#14F195); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  h2 { font-size:17px; margin:0 0 12px; }
+  .sub { color:#9a9ab0; margin:0 0 20px; }
+  .panel { background:#14141f; border:1px solid #26263a; border-radius:10px; padding:18px; margin-bottom:16px; }
+  .banner { border-color:#9945FF; }
+  .banner strong { color:#14F195; }
+  .banner p { margin:0; line-height:1.55; color:#e8e8f0; }
+  .num { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  label { display:block; font-size:13px; color:#9a9ab0; margin-bottom:6px; }
+  input[type=number] { width:100%; background:#0b0b14; border:1px solid #26263a; border-radius:8px; color:#e8e8f0; padding:10px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:16px; }
+  input[type=number]:focus { outline:2px solid #9945FF; outline-offset:1px; }
+  .row { display:flex; gap:16px; flex-wrap:wrap; }
+  .row > * { flex:1 1 260px; }
+  .toggle { display:flex; gap:8px; flex-wrap:wrap; }
+  button { background:#0b0b14; color:#e8e8f0; border:1px solid #26263a; border-radius:8px; padding:9px 14px; cursor:pointer; font-size:14px; }
+  button:hover { border-color:#9945FF; }
+  button.active { background:linear-gradient(90deg,#9945FF,#14F195); color:#0b0b14; font-weight:700; border-color:transparent; }
+  button.preset { font-size:13px; }
+  .route { position:relative; }
+  .route.pick { border-color:#14F195; box-shadow:0 0 0 1px #14F195 inset; }
+  .route .big { font-size:30px; font-weight:700; }
+  .route .label { color:#9a9ab0; font-size:13px; }
+  .badge { display:inline-block; background:linear-gradient(90deg,#9945FF,#14F195); color:#0b0b14; font-weight:700; font-size:12px; border-radius:999px; padding:3px 10px; margin-bottom:8px; }
+  .margin { color:#9a9ab0; font-size:14px; margin-top:10px; }
+  .margin strong { color:#14F195; }
+  .guard-ok { color:#14F195; font-weight:700; font-size:17px; }
+  .guard-bad { color:#ff5c7a; font-weight:700; font-size:17px; }
+  .presets { display:flex; gap:8px; flex-wrap:wrap; margin-top:12px; }
+  .hint { color:#9a9ab0; font-size:13px; line-height:1.5; }
+  code { font-family:ui-monospace,Menlo,Consolas,monospace; color:#14F195; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><a href="index.html">← all PoCs</a></nav>
+  <h1>Swap Router <span class="grad">PoC</span></h1>
+  <p class="sub">Multi-hop quoting for A → C: direct vs. A → B → C, on the constant-product AMM.</p>
+
+  <div class="panel banner">
+    <p><strong>Honesty banner:</strong> This is an interactive front end for the Lean model in
+    <code>Poc/Swap.lean</code> (built on <code>Poc/Amm.lean</code>). The Lean binary is the source of truth;
+    the JavaScript on this page mirrors the same quote math but is <em>not</em> verified.
+    This page does <strong>quotes + guards only — no execution</strong>: nothing here touches a wallet,
+    signs anything, or talks to any network or mainnet.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Scenario — direct A/C pool</h2>
+    <div class="toggle" role="group" aria-label="Scenario">
+      <button id="btnShallow" class="active" type="button">Shallow direct pool — A/C = 1000 / 1000</button>
+      <button id="btnDeep" type="button">Deep direct pool — A/C = 100000 / 100000</button>
+    </div>
+    <p class="hint" style="margin-bottom:0">A/B and B/C pools are always 10000 / 10000. Every pool charges 30 bps (0.30%), taken on the input. All arithmetic is integer (Nat) arithmetic with floor division, exactly as in Lean.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Exact-in quote</h2>
+    <label for="amtIn">Amount in (A)</label>
+    <input type="number" id="amtIn" value="1000" min="0" step="1">
+    <div class="row" style="margin-top:16px">
+      <div class="panel route" id="cardDirect" style="margin:0">
+        <div id="badgeDirect"></div>
+        <div class="label">Direct route — A → C</div>
+        <div class="big num"><span id="outDirect">–</span> <span style="font-size:16px">C out</span></div>
+        <div class="label num" id="detailDirect"></div>
+      </div>
+      <div class="panel route" id="cardTwoHop" style="margin:0">
+        <div id="badgeTwoHop"></div>
+        <div class="label">Two-hop route — A → B → C</div>
+        <div class="big num"><span id="outTwoHop">–</span> <span style="font-size:16px">C out</span></div>
+        <div class="label num" id="detailTwoHop"></div>
+      </div>
+    </div>
+    <p class="margin" id="marginLine"></p>
+  </div>
+
+  <div class="panel">
+    <h2>Exact-out quote</h2>
+    <label for="targetOut">Target output (C)</label>
+    <input type="number" id="targetOut" value="500" min="0" step="1">
+    <p style="margin:14px 0 0">Required input on the picked route: <strong class="num" id="exactOutResult" style="font-size:20px">–</strong></p>
+    <p class="hint">Computed by walking the path backwards and, for each hop, searching for the smallest input whose exact-in quote is ≥ the target (a true ceiling — the same search the Lean code performs). If a hop is asked for ≥ its output reserve, the route is unreachable.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Guards — <code>checkSwap</code> on the picked quote</h2>
+    <div class="row">
+      <div><label for="minOut">minOut (C)</label><input type="number" id="minOut" value="828" min="0" step="1"></div>
+      <div><label for="deadline">deadline</label><input type="number" id="deadline" value="2000" step="1"></div>
+      <div><label for="now">now</label><input type="number" id="now" value="1000" step="1"></div>
+    </div>
+    <p id="guardResult" style="margin:16px 0 0"></p>
+    <div class="presets">
+      <button class="preset" type="button" id="presetSlippage">minOut = quote + 1 (too tight)</button>
+      <button class="preset" type="button" id="presetExpired">now = 3000 (past deadline)</button>
+      <button class="preset" type="button" id="presetZero">amount in = 0</button>
+      <button class="preset" type="button" id="presetReset">Reset guards</button>
+    </div>
+    <p class="hint">Guard order mirrors Lean: zero amount first, then deadline, then slippage. A swap at exactly the deadline is still valid.</p>
+  </div>
+
+  <p class="hint">Pools: A/B = 10000/10000 · B/C = 10000/10000 · A/C shallow = 1000/1000 · A/C deep = 100000/100000 · fee 30 bps everywhere.</p>
+</div>
+
+<script>
+// CORE-BEGIN
+// DOM-free core mirroring Poc/Swap.lean + Poc/Amm.lean. All amounts are BigInt (Lean Nat, floor division).
+(function (global) {
+  "use strict";
+  var FEE_BPS = 30n;
+
+  function makePool(r0, r1) { return { r0: BigInt(r0), r1: BigInt(r1), feeBps: FEE_BPS }; }
+
+  function poolsFor(scenario) {
+    return {
+      AB: makePool(10000, 10000),
+      BC: makePool(10000, 10000),
+      AC: scenario === "deep" ? makePool(100000, 100000) : makePool(1000, 1000)
+    };
+  }
+
+  // Poc.Amm.feeAfter: amtIn * (10000 - feeBps) / 10000
+  function feeAfter(pool, amtIn) { return amtIn * (10000n - pool.feeBps) / 10000n; }
+
+  // Poc.Amm.quoteOut: in0=true -> token0 in, token1 out
+  function quoteOut(pool, in0, amtIn) {
+    var f = feeAfter(pool, amtIn);
+    if (in0) return pool.r1 * f / (pool.r0 + f);
+    return pool.r0 * f / (pool.r1 + f);
+  }
+
+  // A hop: { pool, in0 }. A path: array of hops.
+  function routesFor(scenario) {
+    var p = poolsFor(scenario);
+    return {
+      direct: [{ pool: p.AC, in0: true }],
+      twoHop: [{ pool: p.AB, in0: true }, { pool: p.BC, in0: true }]
+    };
+  }
+
+  // Poc.Swap.quoteExactIn: fold quoteOut along the path.
+  function quoteExactIn(path, amtIn) {
+    var amt = BigInt(amtIn);
+    for (var i = 0; i < path.length; i++) amt = quoteOut(path[i].pool, path[i].in0, amt);
+    return amt;
+  }
+
+  function reserveOut(hop) { return hop.in0 ? hop.pool.r1 : hop.pool.r0; }
+
+  // Smallest input to one hop yielding >= desired out, or null if unreachable.
+  // Mirrors Lean findHi (doubling) + searchMinIn (binary search over quoteOut itself).
+  function quoteInForHop(hop, desired) {
+    desired = BigInt(desired);
+    if (desired === 0n) return 0n;
+    if (desired >= reserveOut(hop)) return null;
+    var hi = 1n, guard = 0;
+    while (quoteOut(hop.pool, hop.in0, hi) < desired) {
+      hi *= 2n;
+      if (++guard > 256) return null;
+    }
+    var lo = 0n; // quoteOut(lo) < desired guaranteed (desired > 0)
+    while (hi > lo + 1n) {
+      var mid = (lo + hi) / 2n;
+      if (quoteOut(hop.pool, hop.in0, mid) >= desired) hi = mid; else lo = mid;
+    }
+    return hi;
+  }
+
+  // Poc.Swap.quoteExactOut: walk the path backwards. Returns BigInt or null.
+  function quoteExactOut(path, targetOut) {
+    var req = BigInt(targetOut);
+    for (var i = path.length - 1; i >= 0; i--) {
+      req = quoteInForHop(path[i], req);
+      if (req === null) return null;
+    }
+    return req;
+  }
+
+  // Route scoring / picking. Ties keep the earlier route (direct), as in Lean bestOf.
+  function scoreRoutes(scenario, amtIn) {
+    var r = routesFor(scenario);
+    return [
+      { name: "direct", label: "direct A->C", path: r.direct, amtOut: quoteExactIn(r.direct, amtIn) },
+      { name: "twoHop", label: "two-hop A->B->C", path: r.twoHop, amtOut: quoteExactIn(r.twoHop, amtIn) }
+    ];
+  }
+  function pickRoute(scenario, amtIn) {
+    var s = scoreRoutes(scenario, amtIn), best = s[0];
+    for (var i = 1; i < s.length; i++) if (s[i].amtOut > best.amtOut) best = s[i];
+    return best;
+  }
+
+  var ERR_ZERO = "zero amount: input amount must be positive";
+  var ERR_EXPIRED = "expired: current time is past the deadline";
+  var ERR_SLIPPAGE = "slippage exceeded: quoted output is below minOut";
+
+  // Poc.Swap.checkSwap — guard order: zero amount, expired, slippage.
+  function checkSwap(quotedOut, minOut, deadline, now, amtIn) {
+    quotedOut = BigInt(quotedOut); minOut = BigInt(minOut);
+    deadline = BigInt(deadline); now = BigInt(now); amtIn = BigInt(amtIn);
+    if (amtIn === 0n) return { ok: false, error: ERR_ZERO };
+    if (now > deadline) return { ok: false, error: ERR_EXPIRED };
+    if (quotedOut < minOut) return { ok: false, error: ERR_SLIPPAGE };
+    return { ok: true, out: quotedOut };
+  }
+
+  global.SwapCore = {
+    FEE_BPS: FEE_BPS, poolsFor: poolsFor, routesFor: routesFor,
+    feeAfter: feeAfter, quoteOut: quoteOut, quoteExactIn: quoteExactIn,
+    quoteInForHop: quoteInForHop, quoteExactOut: quoteExactOut,
+    scoreRoutes: scoreRoutes, pickRoute: pickRoute, checkSwap: checkSwap,
+    ERR_ZERO: ERR_ZERO, ERR_EXPIRED: ERR_EXPIRED, ERR_SLIPPAGE: ERR_SLIPPAGE
+  };
+})(typeof window !== "undefined" ? window : globalThis);
+// CORE-END
+</script>
+
+<script>
+(function () {
+  "use strict";
+  var C = window.SwapCore;
+  var scenario = "shallow";
+  var minOutAuto = true; // minOut tracks the picked quote until the user edits it
+
+  var $ = function (id) { return document.getElementById(id); };
+  var els = {
+    amtIn: $("amtIn"), targetOut: $("targetOut"), minOut: $("minOut"),
+    deadline: $("deadline"), now: $("now"),
+    outDirect: $("outDirect"), outTwoHop: $("outTwoHop"),
+    detailDirect: $("detailDirect"), detailTwoHop: $("detailTwoHop"),
+    cardDirect: $("cardDirect"), cardTwoHop: $("cardTwoHop"),
+    badgeDirect: $("badgeDirect"), badgeTwoHop: $("badgeTwoHop"),
+    marginLine: $("marginLine"), exactOutResult: $("exactOutResult"),
+    guardResult: $("guardResult"),
+    btnShallow: $("btnShallow"), btnDeep: $("btnDeep")
+  };
+
+  function parseBig(el, fallback) {
+    var v = String(el.value).trim();
+    if (!/^\d+$/.test(v)) return fallback;
+    return BigInt(v);
+  }
+
+  function render() {
+    var amtIn = parseBig(els.amtIn, 0n);
+    var routes = C.routesFor(scenario);
+    var pools = C.poolsFor(scenario);
+    var directOut = C.quoteExactIn(routes.direct, amtIn);
+    var hopB = C.quoteOut(pools.AB, true, amtIn);
+    var twoHopOut = C.quoteExactIn(routes.twoHop, amtIn);
+    var pick = C.pickRoute(scenario, amtIn);
+    var pickedOut = pick.name === "direct" ? directOut : twoHopOut;
+
+    els.outDirect.textContent = directOut.toString();
+    els.outTwoHop.textContent = twoHopOut.toString();
+    els.detailDirect.textContent = amtIn.toString() + " A → " + directOut.toString() + " C (A/C pool " +
+      pools.AC.r0.toString() + "/" + pools.AC.r1.toString() + ")";
+    els.detailTwoHop.textContent = amtIn.toString() + " A → " + hopB.toString() + " B → " + twoHopOut.toString() + " C";
+
+    var isDirect = pick.name === "direct";
+    els.cardDirect.classList.toggle("pick", isDirect);
+    els.cardTwoHop.classList.toggle("pick", !isDirect);
+    els.badgeDirect.innerHTML = isDirect ? '<span class="badge">Router pick</span>' : "";
+    els.badgeTwoHop.innerHTML = !isDirect ? '<span class="badge">Router pick</span>' : "";
+    var margin = (isDirect ? directOut - twoHopOut : twoHopOut - directOut);
+    els.marginLine.innerHTML = "Router pick: <strong>" + (isDirect ? "direct" : "two-hop") +
+      "</strong> — ahead by <strong class='num'>" + margin.toString() + " C</strong> on this input.";
+
+    // Exact-out on the picked route.
+    var target = parseBig(els.targetOut, 0n);
+    var req = C.quoteExactOut(pick.path, target);
+    els.exactOutResult.textContent = req === null
+      ? "unreachable on the " + (isDirect ? "direct" : "two-hop") + " route (target ≥ a hop's output reserve)"
+      : req.toString() + " A in for " + target.toString() + " C out (" + (isDirect ? "direct" : "two-hop") + " route)";
+
+    // Guards on the picked quote.
+    if (minOutAuto) els.minOut.value = pickedOut.toString();
+    var res = C.checkSwap(pickedOut, parseBig(els.minOut, 0n), parseBig(els.deadline, 0n),
+                           parseBig(els.now, 0n), amtIn);
+    els.guardResult.innerHTML = res.ok
+      ? '<span class="guard-ok">✓ OK</span> <span class="num">— swap passes: out = ' + res.out.toString() + ' C</span>'
+      : '<span class="guard-bad">✗ REJECTED — ' + res.error + '</span>';
+  }
+
+  function setScenario(s) {
+    scenario = s;
+    els.btnShallow.classList.toggle("active", s === "shallow");
+    els.btnDeep.classList.toggle("active", s === "deep");
+    render();
+  }
+  els.btnShallow.addEventListener("click", function () { setScenario("shallow"); });
+  els.btnDeep.addEventListener("click", function () { setScenario("deep"); });
+
+  [els.amtIn, els.targetOut, els.deadline, els.now].forEach(function (el) {
+    el.addEventListener("input", render);
+  });
+  els.minOut.addEventListener("input", function () { minOutAuto = false; render(); });
+
+  $("presetSlippage").addEventListener("click", function () {
+    var pick = C.pickRoute(scenario, parseBig(els.amtIn, 0n));
+    minOutAuto = false;
+    els.minOut.value = (pick.amtOut + 1n).toString();
+    render();
+  });
+  $("presetExpired").addEventListener("click", function () { els.now.value = "3000"; render(); });
+  $("presetZero").addEventListener("click", function () { els.amtIn.value = "0"; render(); });
+  $("presetReset").addEventListener("click", function () {
+    els.amtIn.value = "1000"; els.deadline.value = "2000"; els.now.value = "1000";
+    minOutAuto = true; render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

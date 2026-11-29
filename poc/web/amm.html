@@ -1,0 +1,429 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lean AMM PoC — Constant-Product Pool (x·y = k)</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #0b0b14; color: #e8e8f0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 20px 16px 48px; }
+  nav { margin-bottom: 14px; }
+  nav a { color: #9a9ab0; text-decoration: none; font-size: 14px; }
+  nav a:hover { color: #14F195; }
+  h1 {
+    font-size: 26px; margin: 4px 0 6px;
+    background: linear-gradient(90deg,#9945FF,#14F195);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sub { color: #9a9ab0; margin: 0 0 16px; font-size: 14px; }
+  .panel {
+    background: #14141f; border: 1px solid #26263a; border-radius: 10px;
+    padding: 16px 18px; margin-bottom: 16px;
+  }
+  .panel h2 { font-size: 15px; margin: 0 0 10px; color: #e8e8f0; letter-spacing: .02em; }
+  .banner {
+    border: 1px solid #9945FF; border-radius: 10px; padding: 14px 18px;
+    background: #14141f; margin-bottom: 16px; font-size: 14px;
+  }
+  .banner strong { color: #14F195; }
+  .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .stat { background: #0b0b14; border: 1px solid #26263a; border-radius: 10px; padding: 10px 12px; }
+  .stat .label { font-size: 12px; color: #9a9ab0; text-transform: uppercase; letter-spacing: .06em; }
+  .stat .value { font-size: 18px; margin-top: 2px; word-break: break-all; }
+  .kbig { font-size: 24px; color: #14F195; }
+  label { font-size: 13px; color: #9a9ab0; display: block; margin-bottom: 4px; }
+  input[type="text"], input[type="number"] {
+    width: 100%; background: #0b0b14; color: #e8e8f0; border: 1px solid #26263a;
+    border-radius: 8px; padding: 8px 10px; font-family: ui-monospace, Menlo, monospace; font-size: 14px;
+  }
+  input[type="range"] { width: 100%; accent-color: #9945FF; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+  .row > div { flex: 1 1 140px; }
+  button {
+    background: linear-gradient(90deg,#9945FF,#14F195); color: #0b0b14; border: 0;
+    border-radius: 8px; padding: 9px 16px; font-weight: 600; cursor: pointer; font-size: 14px;
+  }
+  button.secondary { background: #14141f; color: #e8e8f0; border: 1px solid #26263a; }
+  button:hover { opacity: .9; }
+  .toggle { display: flex; gap: 8px; margin-bottom: 10px; }
+  .toggle button { background: #0b0b14; color: #9a9ab0; border: 1px solid #26263a; font-weight: 500; }
+  .toggle button.active { background: linear-gradient(90deg,#9945FF,#14F195); color: #0b0b14; border: 0; font-weight: 600; }
+  .quote { font-size: 15px; margin-top: 8px; }
+  .quote .out { color: #14F195; font-weight: 600; }
+  #log, #khist {
+    font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; color: #c9c9da;
+    background: #0b0b14; border: 1px solid #26263a; border-radius: 8px;
+    padding: 10px 12px; max-height: 180px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  }
+  #khist { max-height: 120px; }
+  .thm { margin: 0 0 8px; font-size: 14px; }
+  .thm .name { font-family: ui-monospace, Menlo, monospace; color: #9945FF; font-weight: 600; }
+  .thm:last-child { margin-bottom: 0; }
+  canvas { width: 100%; height: auto; display: block; background: #0b0b14; border: 1px solid #26263a; border-radius: 8px; }
+  .note { color: #9a9ab0; font-size: 13px; margin-top: 8px; }
+  .err { color: #ff7a90; font-size: 13px; min-height: 18px; margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><a href="index.html">← all PoCs</a></nav>
+  <h1>Constant-Product AMM — x · y = k</h1>
+  <p class="sub">Interactive front end for the Lean model in <span class="num">Poc/Amm.lean</span>.</p>
+
+  <div class="banner">
+    <strong>Honesty banner.</strong> This page is an interactive front end for the Lean model in
+    <span class="num">Poc/Amm.lean</span>. The <strong>Lean binary is the source of truth</strong>: the four
+    safety properties below are proven <em>there</em> — in Lean, checked by <span class="num">lake build</span>,
+    with no <span class="num">sorry</span>. The JavaScript on this page mirrors the same Nat arithmetic but is
+    <strong>not itself verified</strong>. Nothing here touches a wallet, signs anything, or talks to any
+    network or mainnet — it is a local model you can poke.
+  </div>
+
+  <div class="panel">
+    <h2>Proven in Lean (Poc/Amm.lean)</h2>
+    <p class="thm"><span class="name">swap_k_nondecreasing</span> — after any swap, r0′·r1′ ≥ r0·r1: fees and rounding only ever grow k.</p>
+    <p class="thm"><span class="name">swap_out_lt_reserve</span> — a swap can never pay out the whole output reserve: the pool can't be drained.</p>
+    <p class="thm"><span class="name">removeLiq_le_reserves</span> — liquidity removal never pays out more than the reserves.</p>
+    <p class="thm"><span class="name">addLiq_shares_positive</span> — a positive first deposit mints a positive number of shares.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Pool state</h2>
+    <div class="grid">
+      <div class="stat"><div class="label">Reserve token0 (r0)</div><div class="value num" id="st-r0">0</div></div>
+      <div class="stat"><div class="label">Reserve token1 (r1)</div><div class="value num" id="st-r1">0</div></div>
+      <div class="stat"><div class="label">LP shares</div><div class="value num" id="st-shares">0</div></div>
+      <div class="stat"><div class="label">Fee</div><div class="value num"><span id="st-fee">30</span> bps</div></div>
+    </div>
+    <div class="stat" style="margin-top:10px">
+      <div class="label">k = r0 · r1</div>
+      <div class="value num kbig" id="st-k">0</div>
+    </div>
+    <div style="margin-top:12px">
+      <label for="fee-slider">Swap fee (bps): <span class="num" id="fee-val">30</span></label>
+      <div class="row">
+        <div style="flex:3 1 200px"><input type="range" id="fee-slider" min="0" max="300" step="1" value="30"></div>
+        <div style="flex:1 1 90px"><input type="number" id="fee-num" min="0" max="300" step="1" value="30"></div>
+      </div>
+    </div>
+    <h2 style="margin-top:16px">k history (swaps only — k only ever grows)</h2>
+    <div id="khist">no swaps yet</div>
+  </div>
+
+  <div class="panel">
+    <h2>x · y = k curve</h2>
+    <canvas id="curve" width="880" height="440"></canvas>
+    <p class="note">Axes are the reserves. The curve is the hyperbola for the current k; the dot is the current (r0, r1). After a swap, the pre-swap point is shown ghosted.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Add liquidity</h2>
+    <div class="row">
+      <div><label for="add-a0">Amount token0</label><input type="text" id="add-a0" value="1000000"></div>
+      <div><label for="add-a1">Amount token1</label><input type="text" id="add-a1" value="1000000"></div>
+      <div style="flex:0 0 auto"><button id="btn-add">Add liquidity</button></div>
+    </div>
+    <div class="err" id="err-add"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Swap (exact-in)</h2>
+    <div class="toggle">
+      <button id="dir-0" class="active">token0 → token1</button>
+      <button id="dir-1">token1 → token0</button>
+    </div>
+    <div class="row">
+      <div><label for="swap-amt">Amount in</label><input type="text" id="swap-amt" value="10000"></div>
+      <div style="flex:0 0 auto"><button id="btn-swap">Swap</button></div>
+    </div>
+    <div class="quote">Quote: you receive <span class="out num" id="quote-out">0</span> <span id="quote-tok">token1</span></div>
+    <div class="err" id="err-swap"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Remove liquidity</h2>
+    <div class="row">
+      <div><label for="rm-sh">Shares to burn</label><input type="text" id="rm-sh" value="100000"></div>
+      <div style="flex:0 0 auto"><button id="btn-remove">Remove liquidity</button></div>
+    </div>
+    <div class="err" id="err-rm"></div>
+  </div>
+
+  <div class="panel">
+    <h2>Lean demo replay</h2>
+    <div class="row">
+      <div style="flex:0 0 auto"><button id="btn-replay">▶ Replay the Lean demo</button></div>
+      <div style="flex:0 0 auto"><button class="secondary" id="btn-reset">Reset (empty pool, 30 bps)</button></div>
+    </div>
+    <p class="note">Demo sequence: addLiq 1000000/1000000 → addLiq 100000/100000 → swap 10000 token0 in → swap 5000 token1 in → swap 50000 token0 in → removeLiq 100000 shares. Note: k after the two deposits is 1.210e12, and each swap grows it further — the withheld fees accrue to LPs.</p>
+    <h2 style="margin-top:14px">Operation log</h2>
+    <div id="log">pool is empty — add liquidity or replay the demo.</div>
+  </div>
+</div>
+
+<script>
+// CORE-BEGIN
+// AmmCore — DOM-free mirror of Poc/Amm.lean. All values are BigInt;
+// division is floor division for non-negative values, exactly like Nat.
+// Nat division by zero is 0 and Nat subtraction truncates at 0; ndiv/nsub
+// reproduce those two edge rules so the mirror is faithful everywhere.
+const AmmCore = (() => {
+  const ndiv = (a, b) => (b === 0n ? 0n : a / b);
+  const nsub = (a, b) => (a > b ? a - b : 0n);
+  const nmin = (a, b) => (a < b ? a : b);
+
+  // Integer square root (floor), like Nat.sqrt.
+  function isqrt(n) {
+    if (n < 0n) throw new Error("isqrt of negative");
+    if (n < 2n) return n;
+    let x = n, y = (x + 1n) / 2n;
+    while (y < x) { x = y; y = (x + n / x) / 2n; }
+    return x;
+  }
+
+  function makePool(r0, r1, shares, feeBps) {
+    return { r0: BigInt(r0), r1: BigInt(r1), shares: BigInt(shares), feeBps: BigInt(feeBps) };
+  }
+  function emptyPool(feeBps) { return makePool(0n, 0n, 0n, feeBps); }
+  function k(p) { return p.r0 * p.r1; }
+
+  // feeAfter(p, amtIn) = amtIn * (10000 - feeBps) / 10000   (Nat sub truncates)
+  function feeAfter(p, amtIn) {
+    const factor = p.feeBps >= 10000n ? 0n : 10000n - p.feeBps;
+    return ndiv(BigInt(amtIn) * factor, 10000n);
+  }
+
+  // quoteOut(p, in0, amtIn): in0=true → token0 in, token1 out.
+  function quoteOut(p, in0, amtIn) {
+    const f = feeAfter(p, amtIn);
+    return in0 ? ndiv(p.r1 * f, p.r0 + f) : ndiv(p.r0 * f, p.r1 + f);
+  }
+
+  // swap: full amtIn joins the input reserve; out leaves the output reserve.
+  function swap(p, in0, amtIn) {
+    amtIn = BigInt(amtIn);
+    const out = quoteOut(p, in0, amtIn);
+    const q = in0
+      ? { r0: p.r0 + amtIn, r1: nsub(p.r1, out), shares: p.shares, feeBps: p.feeBps }
+      : { r0: nsub(p.r0, out), r1: p.r1 + amtIn, shares: p.shares, feeBps: p.feeBps };
+    return { pool: q, out };
+  }
+
+  // addLiq: empty pool mints sqrt(a0*a1); else min-proportional.
+  function addLiq(p, a0, a1) {
+    a0 = BigInt(a0); a1 = BigInt(a1);
+    let minted;
+    if (p.shares === 0n) minted = isqrt(a0 * a1);
+    else minted = nmin(ndiv(a0 * p.shares, p.r0), ndiv(a1 * p.shares, p.r1));
+    const q = { r0: p.r0 + a0, r1: p.r1 + a1, shares: p.shares + minted, feeBps: p.feeBps };
+    return { pool: q, minted };
+  }
+
+  // removeLiq: burns s = min(sh, shares); pays s*r/shares of each reserve.
+  function removeLiq(p, sh) {
+    const s = nmin(BigInt(sh), p.shares);
+    const a0 = ndiv(s * p.r0, p.shares);
+    const a1 = ndiv(s * p.r1, p.shares);
+    const q = { r0: nsub(p.r0, a0), r1: nsub(p.r1, a1), shares: p.shares - s, feeBps: p.feeBps };
+    return { pool: q, a0, a1, burned: s };
+  }
+
+  return { makePool, emptyPool, k, feeAfter, quoteOut, swap, addLiq, removeLiq, isqrt };
+})();
+// CORE-END
+</script>
+
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => n.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+
+  let pool = AmmCore.emptyPool(30n);
+  let swapIn0 = true;
+  let ghost = null; // pre-swap {r0, r1} for the plot
+  let kHist = [];
+  let logLines = [];
+
+  function parseAmt(id) {
+    const v = $(id).value.trim().replace(/_/g, "");
+    if (!/^\d+$/.test(v)) return null;
+    return BigInt(v);
+  }
+
+  function log(msg) {
+    logLines.push(msg);
+    $("log").textContent = logLines.join("\n");
+    $("log").scrollTop = $("log").scrollHeight;
+  }
+
+  function render() {
+    $("st-r0").textContent = fmt(pool.r0);
+    $("st-r1").textContent = fmt(pool.r1);
+    $("st-shares").textContent = fmt(pool.shares);
+    $("st-fee").textContent = pool.feeBps.toString();
+    $("st-k").textContent = fmt(AmmCore.k(pool));
+    $("khist").textContent = kHist.length
+      ? kHist.map((e, i) => "#" + (i + 1) + "  k " + fmt(e.before) + " → " + fmt(e.after) + "  (+" + fmt(e.after - e.before) + ")").join("\n")
+      : "no swaps yet";
+    updateQuote();
+    drawCurve();
+  }
+
+  function updateQuote() {
+    const amt = parseAmt("swap-amt");
+    $("quote-tok").textContent = swapIn0 ? "token1" : "token0";
+    $("quote-out").textContent = amt === null ? "—" : fmt(AmmCore.quoteOut(pool, swapIn0, amt));
+  }
+
+  function drawCurve() {
+    const cv = $("curve"), ctx = cv.getContext("2d");
+    const W = cv.width, H = cv.height, padL = 70, padR = 16, padT = 16, padB = 34;
+    ctx.clearRect(0, 0, W, H);
+    ctx.fillStyle = "#0b0b14"; ctx.fillRect(0, 0, W, H);
+    const kk = AmmCore.k(pool);
+    if (kk === 0n) {
+      ctx.fillStyle = "#9a9ab0"; ctx.font = "14px system-ui";
+      ctx.fillText("empty pool — no curve yet (k = 0)", padL, H / 2);
+      return;
+    }
+    // Axis ranges: show the current point comfortably inside the frame.
+    const r0 = Number(pool.r0), r1 = Number(pool.r1);
+    const xMax = Math.max(r0 * 1.6, 1), yMax = Math.max(r1 * 1.6, 1);
+    const X = (x) => padL + (x / xMax) * (W - padL - padR);
+    const Y = (y) => H - padB - (y / yMax) * (H - padT - padB);
+    // Grid + axes
+    ctx.strokeStyle = "#26263a"; ctx.fillStyle = "#9a9ab0"; ctx.font = "11px ui-monospace, monospace";
+    ctx.beginPath();
+    for (let i = 1; i <= 4; i++) {
+      const gx = padL + (i / 4) * (W - padL - padR), gy = padT + (i / 4) * (H - padT - padB);
+      ctx.moveTo(gx, padT); ctx.lineTo(gx, H - padB);
+      ctx.moveTo(padL, gy); ctx.lineTo(W - padR, gy);
+    }
+    ctx.stroke();
+    ctx.strokeStyle = "#3a3a55"; ctx.beginPath();
+    ctx.moveTo(padL, padT); ctx.lineTo(padL, H - padB); ctx.lineTo(W - padR, H - padB); ctx.stroke();
+    for (let i = 0; i <= 4; i++) {
+      const xv = (xMax * i) / 4, yv = (yMax * i) / 4;
+      ctx.fillText(Math.round(xv).toLocaleString("en-US"), X(xv) - 14, H - padB + 18);
+      ctx.fillText(Math.round(yv).toLocaleString("en-US"), 6, Y(yv) + 4);
+    }
+    ctx.fillText("r0 →", W - padR - 30, H - 6);
+    ctx.fillText("r1 ↑", 6, padT - 4 + 10);
+    // Hyperbola y = k / x, sampled in float space for drawing only.
+    const kf = Number(kk);
+    const grad = ctx.createLinearGradient(padL, 0, W - padR, 0);
+    grad.addColorStop(0, "#9945FF"); grad.addColorStop(1, "#14F195");
+    ctx.strokeStyle = grad; ctx.lineWidth = 2; ctx.beginPath();
+    let started = false;
+    for (let px = padL; px <= W - padR; px += 2) {
+      const x = ((px - padL) / (W - padL - padR)) * xMax;
+      if (x <= 0) continue;
+      const y = kf / x;
+      if (y > yMax * 1.05) { started = false; continue; }
+      const py = Y(y);
+      if (!started) { ctx.moveTo(px, py); started = true; } else ctx.lineTo(px, py);
+    }
+    ctx.stroke(); ctx.lineWidth = 1;
+    // Ghost (pre-swap point)
+    if (ghost) {
+      ctx.fillStyle = "rgba(154,154,176,0.55)";
+      ctx.beginPath(); ctx.arc(X(Number(ghost.r0)), Y(Number(ghost.r1)), 5, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = "#9a9ab0"; ctx.font = "11px system-ui";
+      ctx.fillText("before swap", X(Number(ghost.r0)) + 9, Y(Number(ghost.r1)) - 8);
+    }
+    // Current point
+    ctx.fillStyle = "#14F195";
+    ctx.beginPath(); ctx.arc(X(r0), Y(r1), 6, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "#0b0b14"; ctx.stroke();
+    ctx.fillStyle = "#e8e8f0"; ctx.font = "12px ui-monospace, monospace";
+    ctx.fillText("(" + fmt(pool.r0) + ", " + fmt(pool.r1) + ")", X(r0) + 10, Y(r1) + 16);
+  }
+
+  function setFee(bps) {
+    let v = Math.max(0, Math.min(300, Math.floor(Number(bps) || 0)));
+    pool = { r0: pool.r0, r1: pool.r1, shares: pool.shares, feeBps: BigInt(v) };
+    $("fee-slider").value = v; $("fee-num").value = v; $("fee-val").textContent = v;
+    render();
+  }
+  $("fee-slider").addEventListener("input", (e) => setFee(e.target.value));
+  $("fee-num").addEventListener("change", (e) => setFee(e.target.value));
+
+  $("dir-0").addEventListener("click", () => { swapIn0 = true; $("dir-0").classList.add("active"); $("dir-1").classList.remove("active"); updateQuote(); });
+  $("dir-1").addEventListener("click", () => { swapIn0 = false; $("dir-1").classList.add("active"); $("dir-0").classList.remove("active"); updateQuote(); });
+  $("swap-amt").addEventListener("input", updateQuote);
+
+  $("btn-add").addEventListener("click", () => {
+    const a0 = parseAmt("add-a0"), a1 = parseAmt("add-a1");
+    $("err-add").textContent = (a0 === null || a1 === null) ? "Enter non-negative integer amounts." : "";
+    if (a0 === null || a1 === null) return;
+    const r = AmmCore.addLiq(pool, a0, a1);
+    pool = r.pool; ghost = null;
+    log("addLiq " + fmt(a0) + " / " + fmt(a1) + " → minted " + fmt(r.minted) + " shares · r=" + fmt(pool.r0) + "/" + fmt(pool.r1) + " shares=" + fmt(pool.shares) + " k=" + fmt(AmmCore.k(pool)));
+    render();
+  });
+
+  $("btn-swap").addEventListener("click", () => {
+    const amt = parseAmt("swap-amt");
+    $("err-swap").textContent = amt === null ? "Enter a non-negative integer amount." : "";
+    if (amt === null) return;
+    const kBefore = AmmCore.k(pool);
+    ghost = { r0: pool.r0, r1: pool.r1 };
+    const r = AmmCore.swap(pool, swapIn0, amt);
+    pool = r.pool;
+    const kAfter = AmmCore.k(pool);
+    kHist.push({ before: kBefore, after: kAfter });
+    log("swap " + fmt(amt) + " " + (swapIn0 ? "token0" : "token1") + " in → out " + fmt(r.out) + " " + (swapIn0 ? "token1" : "token0") + " · r=" + fmt(pool.r0) + "/" + fmt(pool.r1) + " k=" + fmt(kAfter) + (kAfter >= kBefore ? " (k non-decreasing ✓)" : " (K DECREASED — should be impossible!)"));
+    render();
+  });
+
+  $("btn-remove").addEventListener("click", () => {
+    const sh = parseAmt("rm-sh");
+    $("err-rm").textContent = sh === null ? "Enter a non-negative integer share count." : "";
+    if (sh === null) return;
+    const r = AmmCore.removeLiq(pool, sh);
+    pool = r.pool; ghost = null;
+    log("removeLiq " + fmt(sh) + " shares (burned " + fmt(r.burned) + ") → back " + fmt(r.a0) + " token0 / " + fmt(r.a1) + " token1 · r=" + fmt(pool.r0) + "/" + fmt(pool.r1) + " shares=" + fmt(pool.shares) + " k=" + fmt(AmmCore.k(pool)));
+    render();
+  });
+
+  function reset() {
+    pool = AmmCore.emptyPool(30n);
+    ghost = null; kHist = []; logLines = [];
+    $("fee-slider").value = 30; $("fee-num").value = 30; $("fee-val").textContent = "30";
+    $("err-add").textContent = $("err-swap").textContent = $("err-rm").textContent = "";
+    log("reset — empty pool, fee 30 bps.");
+    render();
+  }
+  $("btn-reset").addEventListener("click", reset);
+
+  $("btn-replay").addEventListener("click", () => {
+    reset();
+    logLines = [];
+    log("— replaying the Lean demo (fee 30 bps) —");
+    let r = AmmCore.addLiq(pool, 1000000n, 1000000n); pool = r.pool;
+    log("create: addLiq 1,000,000 / 1,000,000 → minted " + fmt(r.minted) + " · r=" + fmt(pool.r0) + "/" + fmt(pool.r1) + " shares=" + fmt(pool.shares) + " k=" + fmt(AmmCore.k(pool)));
+    r = AmmCore.addLiq(pool, 100000n, 100000n); pool = r.pool;
+    log("add: addLiq 100,000 / 100,000 → minted " + fmt(r.minted) + " · r=" + fmt(pool.r0) + "/" + fmt(pool.r1) + " shares=" + fmt(pool.shares) + " k=" + fmt(AmmCore.k(pool)));
+    const swaps = [[true, 10000n, "swap1"], [false, 5000n, "swap2"], [true, 50000n, "swap3"]];
+    for (const [in0, amt, name] of swaps) {
+      const kb = AmmCore.k(pool); ghost = { r0: pool.r0, r1: pool.r1 };
+      const s = AmmCore.swap(pool, in0, amt); pool = s.pool;
+      kHist.push({ before: kb, after: AmmCore.k(pool) });
+      log(name + ": swap " + fmt(amt) + " " + (in0 ? "token0" : "token1") + " in → out " + fmt(s.out) + " · r=" + fmt(pool.r0) + "/" + fmt(pool.r1) + " k=" + fmt(AmmCore.k(pool)));
+    }
+    const rm = AmmCore.removeLiq(pool, 100000n); pool = rm.pool; ghost = null;
+    log("remove: removeLiq 100,000 shares → back " + fmt(rm.a0) + " token0 / " + fmt(rm.a1) + " token1 · r=" + fmt(pool.r0) + "/" + fmt(pool.r1) + " shares=" + fmt(pool.shares) + " k=" + fmt(AmmCore.k(pool)));
+    render();
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

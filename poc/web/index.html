@@ -1,0 +1,103 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lean Solana PoCs — front ends</title>
+<style>
+  :root{
+    --bg:#0b0b14; --panel:#14141f; --border:#26263a; --text:#e8e8f0;
+    --muted:#9a9ab0; --purple:#9945FF; --green:#14F195;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;
+    line-height:1.5}
+  .wrap{max-width:960px;margin:0 auto;padding:32px 20px 64px}
+  h1{font-size:2rem;margin:0 0 4px;
+    background:linear-gradient(90deg,var(--purple),var(--green));
+    -webkit-background-clip:text;background-clip:text;color:transparent}
+  .sub{color:var(--muted);margin:0 0 24px}
+  .rule{height:3px;border-radius:2px;margin:18px 0 26px;
+    background:linear-gradient(90deg,var(--purple),var(--green))}
+  .honesty{background:var(--panel);border:1px solid var(--border);
+    border-left:4px solid var(--purple);border-radius:10px;
+    padding:14px 18px;margin-bottom:28px;color:var(--muted);font-size:.95rem}
+  .honesty strong{color:var(--text)}
+  .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:16px}
+  a.card{display:block;text-decoration:none;color:var(--text);
+    background:var(--panel);border:1px solid var(--border);border-radius:10px;
+    padding:18px 20px;transition:border-color .15s, transform .15s}
+  a.card:hover{border-color:var(--purple);transform:translateY(-2px)}
+  a.card h2{margin:0 0 6px;font-size:1.15rem}
+  a.card h2 .tag{font-size:.7rem;vertical-align:middle;color:#0b0b14;
+    background:linear-gradient(90deg,var(--purple),var(--green));
+    border-radius:6px;padding:2px 7px;margin-left:8px;font-weight:700}
+  a.card p{margin:0;color:var(--muted);font-size:.92rem}
+  a.card code{font-family:ui-monospace,Menlo,Consolas,monospace;
+    color:var(--green);font-size:.82rem}
+  footer{margin-top:36px;color:var(--muted);font-size:.88rem}
+  footer code{font-family:ui-monospace,Menlo,Consolas,monospace;color:var(--green)}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Lean Solana PoCs</h1>
+  <p class="sub">Five proof-of-concept Solana applications, modeled and verified in pure Lean 4 — now with front ends.</p>
+  <div class="rule"></div>
+
+  <div class="honesty">
+    <strong>What these pages are:</strong> interactive front ends for the Lean
+    models in <code>Poc/</code>. The Lean binaries remain the source of truth —
+    the JavaScript on each page mirrors the Lean math so you can poke at it in
+    a browser, but the JS itself is <em>not</em> verified. Nothing here touches
+    a wallet, signs anything, or talks to mainnet (or any network). Where a
+    page shows numbers, they are the Lean demo/test vectors, so you can
+    cross-check them against the binaries yourself.
+  </div>
+
+  <div class="grid">
+    <a class="card" href="perps.html">
+      <h2>Perps paper desk</h2>
+      <p>Feed sample marks, open paper longs/shorts with leverage, watch PnL,
+      funding and the liquidation estimate, close out. Integer micro-unit math
+      identical to <code>Poc/Perps.lean</code> — including the demo that closes
+      SOL long for +$99.90.</p>
+    </a>
+    <a class="card" href="x402.html">
+      <h2>x402 pay-per-call</h2>
+      <p>Step through the 402 flow: request → challenge → payment payload →
+      retry → paid content, with the real header bytes (428 chars, byte-identical
+      to the Lean/Python PoCs). Settlement is a shape-check stub — stated on the page.</p>
+    </a>
+    <a class="card" href="airdrop.html">
+      <h2>Compressed airdrop</h2>
+      <p>Edit a recipient list, compute its SHA-256 Merkle root in the browser,
+      generate and verify inclusion proofs — and flip the tamper switch to watch
+      verification fail. Canonical example matches the Lean root
+      <code>84e5ab90…</code></p>
+    </a>
+    <a class="card" href="amm.html">
+      <h2>AMM <span class="tag">4 theorems proven</span></h2>
+      <p>Live constant-product simulator: add/remove liquidity, swap with a fee
+      slider, watch k only grow, and see the x·y=k curve move. The four safety
+      properties are proven in <code>Poc/Amm.lean</code> — listed on the page.</p>
+    </a>
+    <a class="card" href="swap.html">
+      <h2>Swap router</h2>
+      <p>Direct vs two-hop quotes side by side on the
+      <code>Poc/Swap.lean</code> pools — two-hop wins 828 vs 499 against the
+      shallow pool — with exact-out inversion and slippage/deadline guards
+      that visibly reject.</p>
+    </a>
+  </div>
+
+  <footer>
+    Run the real thing:
+    <code>lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap</code>,
+    then <code>./.lake/build/bin/poc-amm</code> and friends.
+    See <code>../README.md</code> for what each PoC does and does not claim.
+  </footer>
+</div>
+</body>
+</html>

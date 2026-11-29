@@ -1,0 +1,330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Compressed Airdrop — Lean Solana Client PoC</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; background:#0b0b14; color:#e8e8f0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; line-height:1.5; }
+  .wrap { max-width:960px; margin:0 auto; padding:24px 18px 48px; }
+  nav { margin-bottom:18px; }
+  nav a { color:#14F195; text-decoration:none; font-size:14px; }
+  nav a:hover { text-decoration:underline; }
+  h1 { font-size:28px; margin:6px 0 8px; }
+  h2 { font-size:18px; margin:0 0 12px; }
+  .grad { background:linear-gradient(90deg,#9945FF,#14F195); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  .bar { height:4px; border-radius:2px; background:linear-gradient(90deg,#9945FF,#14F195); margin:14px 0 20px; }
+  .panel { background:#14141f; border:1px solid #26263a; border-radius:10px; padding:18px; margin-bottom:18px; }
+  .banner { background:#14141f; border:1px solid #9945FF; border-radius:10px; padding:16px 18px; margin-bottom:18px; }
+  .banner strong { color:#14F195; }
+  .muted { color:#9a9ab0; }
+  .small { font-size:13px; }
+  code, .mono, textarea, input, select { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  code { font-size:13px; word-break:break-all; }
+  textarea { width:100%; min-height:132px; background:#0b0b14; color:#e8e8f0; border:1px solid #26263a; border-radius:10px; padding:12px; font-size:14px; line-height:1.6; }
+  input[type="number"] { background:#0b0b14; color:#e8e8f0; border:1px solid #26263a; border-radius:8px; padding:8px 10px; width:110px; }
+  button { background:linear-gradient(90deg,#9945FF,#14F195); color:#0b0b14; border:0; border-radius:10px; padding:10px 18px; font-weight:700; cursor:pointer; font-size:14px; }
+  button:hover { opacity:.9; }
+  .row { display:flex; gap:14px; flex-wrap:wrap; align-items:center; margin:12px 0; }
+  .stat { background:#0b0b14; border:1px solid #26263a; border-radius:10px; padding:10px 14px; min-width:130px; }
+  .stat .label { color:#9a9ab0; font-size:12px; text-transform:uppercase; letter-spacing:.06em; }
+  .stat .value { font-size:20px; font-weight:700; }
+  .ok { color:#14F195; }
+  .fail { color:#ff5c7a; }
+  .badge { display:inline-block; border:1px solid #14F195; color:#14F195; border-radius:999px; padding:4px 12px; font-size:13px; font-weight:600; margin-top:10px; }
+  .badge.hidden { display:none; }
+  ul.steps { list-style:none; padding:0; margin:10px 0; }
+  ul.steps li { background:#0b0b14; border:1px solid #26263a; border-radius:10px; padding:10px 12px; margin-bottom:8px; font-size:13px; word-break:break-all; }
+  .side { color:#9945FF; font-weight:700; }
+  label.check { display:flex; gap:8px; align-items:center; cursor:pointer; }
+  .verify { font-size:18px; font-weight:700; margin-top:12px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><a href="index.html">&larr; all PoCs</a></nav>
+  <h1>Compressed Airdrop <span class="grad">Merkle Commitment</span></h1>
+  <p class="muted">Validate a recipient list, total it, commit to it with a SHA-256 Merkle tree, and generate &amp; verify inclusion proofs.</p>
+  <div class="bar"></div>
+
+  <div class="banner" role="note">
+    <strong>Honesty banner:</strong>
+    This is an interactive front end for the Lean model in <code>Poc/Airdrop.lean</code>.
+    The Lean binary is the source of truth; the JavaScript on this page mirrors the Lean
+    SHA-256 Merkle construction but is <em>not itself verified</em>.
+    This page computes a commitment and inclusion proofs only &mdash; nothing is minted,
+    nothing touches a wallet, nothing is signed, and nothing talks to any network or mainnet.
+    The on-chain half (Light Protocol compressed tokens) has no Lean client yet.
+    Example addresses are placeholders, never real wallets.
+  </div>
+
+  <section class="panel">
+    <h2>1. Recipients</h2>
+    <p class="muted small">One <code>address, amount</code> per line. Amounts are in compressed-token base units.</p>
+    <textarea id="recipients" spellcheck="false">11111111111111111111111111111111, 1000
+22222222222222222222222222222222, 2500
+33333333333333333333333333333333, 500
+44444444444444444444444444444444, 750
+55555555555555555555555555555555, 1250</textarea>
+    <div class="row">
+      <button id="recompute" type="button">Recompute</button>
+      <span id="parseError" class="fail small"></span>
+    </div>
+    <div class="row">
+      <div class="stat"><div class="label">Recipients</div><div class="value" id="count">&ndash;</div></div>
+      <div class="stat"><div class="label">Total amount</div><div class="value" id="total">&ndash;</div></div>
+      <div class="stat"><div class="label">Valid list</div><div class="value" id="valid">&ndash;</div></div>
+    </div>
+    <p class="small muted" id="validDetail"></p>
+    <p class="small">Merkle root (hex):<br><code id="root">&ndash;</code></p>
+    <span id="canonicalBadge" class="badge hidden">&#10003; matches the Lean-verified root 84e5ab90&hellip;</span>
+  </section>
+
+  <section class="panel">
+    <h2>2. Inclusion proof</h2>
+    <div class="row">
+      <label for="index">Recipient index</label>
+      <input type="number" id="index" min="0" value="0" step="1">
+      <label class="check"><input type="checkbox" id="tamper"> tamper: amount + 1</label>
+    </div>
+    <p class="small muted" id="selectedInfo"></p>
+    <p class="small">Leaf hash:<br><code id="leaf">&ndash;</code></p>
+    <p class="small muted" style="margin-bottom:4px">Proof steps (in order, leaf level first):</p>
+    <ul class="steps" id="steps"></ul>
+    <p class="verify" id="verifyResult">&ndash;</p>
+    <p class="small muted">Verification folds the leaf up with each sibling
+      (<code>sha256(sibling &#8741; cur)</code> if the sibling is on the left, otherwise
+      <code>sha256(cur &#8741; sibling)</code>) and compares the result to the current root above.
+      With tampering on, the leaf is computed from amount&nbsp;+&nbsp;1 while the proof and root stay
+      from the untampered list &mdash; mirroring the Lean test that a tampered leaf does not verify.</p>
+  </section>
+
+  <p class="muted small">Leaf = <code>sha256(utf8(address) &#8741; amountLE8)</code> &middot;
+    Node = <code>sha256(left &#8741; right)</code> &middot;
+    A lone odd leaf is promoted unchanged to the next level (not duplicated, no proof step at that level).
+    SHA-256 is computed with the browser's SubtleCrypto (<code>crypto.subtle.digest</code>). Works from <code>file://</code>; no network, no frameworks, no external assets.</p>
+</div>
+
+<script>
+// CORE-BEGIN
+"use strict";
+const AirdropCore = (() => {
+  const subtle = globalThis.crypto && globalThis.crypto.subtle;
+  if (!subtle) throw new Error("SubtleCrypto unavailable");
+
+  async function sha256(bytes) {
+    const out = await subtle.digest("SHA-256", bytes);
+    return new Uint8Array(out);
+  }
+  function concat(a, b) {
+    const out = new Uint8Array(a.length + b.length);
+    out.set(a, 0); out.set(b, a.length);
+    return out;
+  }
+  function bytesToHex(bytes) {
+    return Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+  }
+  function bytesEq(a, b) {
+    if (a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+    return true;
+  }
+  function amountLE8(amount) {
+    let n = BigInt(amount);
+    const out = new Uint8Array(8);
+    for (let i = 0; i < 8; i++) { out[i] = Number(n & 0xffn); n >>= 8n; }
+    return out;
+  }
+  async function leafHash(recipient) {
+    const addr = new TextEncoder().encode(String(recipient.address));
+    return sha256(concat(addr, amountLE8(recipient.amount)));
+  }
+  async function leavesOf(recipients) {
+    const leaves = [];
+    for (const r of recipients) leaves.push(await leafHash(r));
+    return leaves;
+  }
+  async function pairUp(level) {
+    const out = [];
+    for (let i = 0; i < level.length; i += 2) {
+      if (i + 1 < level.length) out.push(await sha256(concat(level[i], level[i + 1])));
+      else out.push(level[i]); // lone odd leaf: promoted unchanged
+    }
+    return out;
+  }
+  async function merkleRootFromLeaves(leaves) {
+    if (leaves.length === 0) return new Uint8Array(0);
+    let level = leaves.slice();
+    while (level.length > 1) level = await pairUp(level);
+    return level[0];
+  }
+  async function merkleRoot(recipients) {
+    return merkleRootFromLeaves(await leavesOf(recipients));
+  }
+  async function inclusionProof(recipients, idx) {
+    const steps = [];
+    if (!Number.isInteger(idx) || idx < 0 || idx >= recipients.length) return steps;
+    let level = await leavesOf(recipients);
+    let i = idx;
+    while (level.length > 1) {
+      const sibIdx = (i % 2 === 0) ? i + 1 : i - 1;
+      if (sibIdx < level.length) {
+        steps.push({ sibling: level[sibIdx], siblingIsLeft: (i % 2 === 1) });
+      }
+      // else: promoted odd leaf — no step at this level
+      level = await pairUp(level);
+      i = Math.floor(i / 2);
+    }
+    return steps;
+  }
+  async function verifyProof(leaf, proof, root) {
+    let cur = leaf;
+    for (const step of proof) {
+      cur = step.siblingIsLeft
+        ? await sha256(concat(step.sibling, cur))
+        : await sha256(concat(cur, step.sibling));
+    }
+    return bytesEq(cur, root);
+  }
+  function totalAmount(recipients) {
+    return recipients.reduce((acc, r) => acc + BigInt(r.amount), 0n);
+  }
+  function validList(recipients) {
+    const allPositive = recipients.every(r => BigInt(r.amount) > 0n);
+    const addrs = recipients.map(r => String(r.address));
+    return allPositive && new Set(addrs).size === addrs.length;
+  }
+  return { sha256, concat, bytesToHex, bytesEq, amountLE8, leafHash, leavesOf,
+           pairUp, merkleRootFromLeaves, merkleRoot, inclusionProof, verifyProof,
+           totalAmount, validList };
+})();
+globalThis.AirdropCore = AirdropCore;
+// CORE-END
+</script>
+
+<script>
+"use strict";
+const LEAN_ROOT = "84e5ab903f37bf4f4efc56cd57087c3f316f3f8f4e44550d2e4295a5d8070eec";
+const CANONICAL = [
+  { address: "11111111111111111111111111111111", amount: 1000n },
+  { address: "22222222222222222222222222222222", amount: 2500n },
+  { address: "33333333333333333333333333333333", amount: 500n },
+  { address: "44444444444444444444444444444444", amount: 750n },
+  { address: "55555555555555555555555555555555", amount: 1250n }
+];
+let current = { recipients: [], root: null, rootHex: "" };
+
+function parseRecipients(text) {
+  const recipients = [], errors = [];
+  text.split(/\r?\n/).forEach((line, n) => {
+    const t = line.trim();
+    if (!t) return;
+    const parts = t.split(",");
+    if (parts.length !== 2) { errors.push("line " + (n + 1) + ": expected \"address, amount\""); return; }
+    const address = parts[0].trim(), amtText = parts[1].trim();
+    if (!address) { errors.push("line " + (n + 1) + ": empty address"); return; }
+    let amount;
+    try {
+      if (!/^\d+$/.test(amtText)) throw new Error("not a non-negative integer");
+      amount = BigInt(amtText);
+    } catch (e) { errors.push("line " + (n + 1) + ": bad amount \"" + amtText + "\""); return; }
+    recipients.push({ address, amount });
+  });
+  return { recipients, errors };
+}
+
+function isCanonical(recipients) {
+  return recipients.length === CANONICAL.length &&
+    recipients.every((r, i) => r.address === CANONICAL[i].address && r.amount === CANONICAL[i].amount);
+}
+
+async function refresh() {
+  const { recipients, errors } = parseRecipients(document.getElementById("recipients").value);
+  document.getElementById("parseError").textContent = errors.join("; ");
+  current.recipients = recipients;
+  document.getElementById("count").textContent = String(recipients.length);
+  document.getElementById("total").textContent = recipients.length ? AirdropCore.totalAmount(recipients).toString() : "0";
+
+  // Validation detail, mirroring Lean validList: amounts > 0, no duplicate addresses.
+  const problems = [];
+  recipients.forEach((r, i) => { if (r.amount <= 0n) problems.push("index " + i + ": amount is not > 0"); });
+  const seen = new Map();
+  recipients.forEach((r, i) => { if (seen.has(r.address)) problems.push("duplicate address at indices " + seen.get(r.address) + " and " + i); else seen.set(r.address, i); });
+  const valid = errors.length === 0 && AirdropCore.validList(recipients);
+  const validEl = document.getElementById("valid");
+  validEl.textContent = recipients.length ? (valid ? "✓ valid" : "✗ invalid") : "–";
+  validEl.className = "value " + (recipients.length ? (valid ? "ok" : "fail") : "");
+  document.getElementById("validDetail").textContent =
+    problems.length ? problems.join("; ") : (recipients.length ? "Every amount > 0 and no duplicate addresses." : "No recipients parsed.");
+
+  if (recipients.length === 0) {
+    current.root = null; current.rootHex = "";
+    document.getElementById("root").textContent = "–";
+  } else {
+    current.root = await AirdropCore.merkleRoot(recipients);
+    current.rootHex = AirdropCore.bytesToHex(current.root);
+    document.getElementById("root").textContent = current.rootHex;
+  }
+  const badge = document.getElementById("canonicalBadge");
+  badge.classList.toggle("hidden", !(isCanonical(recipients) && current.rootHex === LEAN_ROOT));
+
+  const idxInput = document.getElementById("index");
+  idxInput.max = recipients.length ? String(recipients.length - 1) : "0";
+  await refreshProof();
+}
+
+async function refreshProof() {
+  const recipients = current.recipients;
+  const leafEl = document.getElementById("leaf");
+  const stepsEl = document.getElementById("steps");
+  const resultEl = document.getElementById("verifyResult");
+  const infoEl = document.getElementById("selectedInfo");
+  stepsEl.innerHTML = "";
+  if (!recipients.length || !current.root) {
+    leafEl.textContent = "–"; resultEl.textContent = "–"; resultEl.className = "verify"; infoEl.textContent = "";
+    return;
+  }
+  let idx = parseInt(document.getElementById("index").value, 10);
+  if (!Number.isInteger(idx) || idx < 0) idx = 0;
+  if (idx >= recipients.length) { idx = recipients.length - 1; document.getElementById("index").value = String(idx); }
+  const r = recipients[idx];
+  const tamper = document.getElementById("tamper").checked;
+  const effective = { address: r.address, amount: r.amount + (tamper ? 1n : 0n) };
+  infoEl.textContent = "Recipient " + idx + ": " + r.address + ", amount " + r.amount.toString() +
+    (tamper ? " → tampered amount " + effective.amount.toString() : "");
+
+  const leaf = await AirdropCore.leafHash(effective);
+  leafEl.textContent = AirdropCore.bytesToHex(leaf) + (tamper ? "  (tampered leaf)" : "");
+
+  const proof = await AirdropCore.inclusionProof(recipients, idx);
+  if (proof.length === 0) {
+    const li = document.createElement("li");
+    li.textContent = "(no proof steps — single-leaf tree)";
+    stepsEl.appendChild(li);
+  }
+  proof.forEach((step, i) => {
+    const li = document.createElement("li");
+    const side = document.createElement("span");
+    side.className = "side";
+    side.textContent = step.siblingIsLeft ? "sibling on left" : "sibling on right";
+    li.appendChild(document.createTextNode("Step " + i + " — "));
+    li.appendChild(side);
+    li.appendChild(document.createElement("br"));
+    li.appendChild(document.createTextNode(AirdropCore.bytesToHex(step.sibling)));
+    stepsEl.appendChild(li);
+  });
+
+  const ok = await AirdropCore.verifyProof(leaf, proof, current.root);
+  resultEl.textContent = ok ? "✓ verifies against the current root" : "✗ fails verification against the current root";
+  resultEl.className = "verify " + (ok ? "ok" : "fail");
+}
+
+document.getElementById("recompute").addEventListener("click", refresh);
+document.getElementById("index").addEventListener("input", refreshProof);
+document.getElementById("index").addEventListener("change", refreshProof);
+document.getElementById("tamper").addEventListener("change", refreshProof);
+refresh();
+</script>
+</body>
+</html>
