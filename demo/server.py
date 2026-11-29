@@ -603,6 +603,25 @@ def clip_path():
             return cand
     return None
 
+# ── PoC apps (static front ends for the Lean PoCs in poc/web) ───────────────
+POC_DIR = os.path.join(ROOT, "poc", "web")
+POC_PAGES = {"": "index.html", "index": "index.html", "index.html": "index.html",
+             "perps": "perps.html", "perps.html": "perps.html",
+             "x402": "x402.html", "x402.html": "x402.html",
+             "airdrop": "airdrop.html", "airdrop.html": "airdrop.html",
+             "amm": "amm.html", "amm.html": "amm.html",
+             "swap": "swap.html", "swap.html": "swap.html"}
+
+def poc_file(path):
+    """Map /poc, /poc/ and /poc/<name>[.html] to a file under poc/web, else None."""
+    if path == "/poc" or path.startswith("/poc/"):
+        fn = POC_PAGES.get(path[len("/poc"):].strip("/"))
+        if fn:
+            p = os.path.join(POC_DIR, fn)
+            if os.path.exists(p):
+                return p
+    return None
+
 # ── HTTP ─────────────────────────────────────────────────────────────────────
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -677,6 +696,10 @@ class H(BaseHTTPRequestHandler):
                     SUBQ.pop(sid, None)
                 publish_driver()
             return
+        pf = poc_file(self.path)
+        if pf:
+            with open(pf, "rb") as f:
+                return self._send(200, f.read(), "text/html; charset=utf-8")
         self._send(404, "{}")
     def do_HEAD(self):
         if self.path in ("/", "/index.html"):
@@ -688,6 +711,9 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/live-demo.mp4" and clip_path():
             n = os.path.getsize(clip_path())
             ctype = "video/mp4"
+        elif poc_file(self.path):
+            n = os.path.getsize(poc_file(self.path))
+            ctype = "text/html; charset=utf-8"
         else:
             self.send_response(404); self.send_header("Content-Length", "0"); self.end_headers()
             return
