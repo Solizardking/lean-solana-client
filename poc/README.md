@@ -1,0 +1,151 @@
+# PoC apps — five Solana proof-of-concepts in pure Lean
+
+Branch `poc-apps`. Five small applications written in standard Lean 4
+against this repo's own stack and conventions (PASS/FAIL check lines,
+honest numbers, limitations stated up front). The Python PoCs that used
+to live in `~/workspace/poc-apps/` were the behavior spec for two of
+them; these are the Lean deliverables.
+
+Build and run:
+
+```bash
+export PATH="$HOME/.elan/bin:$PATH"
+lake build            # also still builds lsc itself — nothing else broke
+lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap
+./.lake/build/bin/poc-perps demo
+./.lake/build/bin/poc-x402 demo
+./.lake/build/bin/poc-airdrop test
+./.lake/build/bin/poc-amm
+./.lake/build/bin/poc-swap
+```
+
+Verified 2026-11-29 on this machine: full `lake build` green, all five
+binaries exit 0, check counts **14/14, 14/14, 14/14, 14/14, 9/9**, and
+zero `sorry` anywhere under `Poc/`.
+
+## 1. Perps paper desk — `Poc/Perps.lean`
+
+Paper trading only: no wallets, no signing, no network. All math in
+`Int` micro-units (funding in ppm/hour). One pure state machine
+(`execCommand`) is shared by the stdin command mode, the scripted demo,
+and the self-tests, so all three exercise the same code path.
+
+- Commands: `price`, `open`, `positions`, `close`, `account`, plus
+  `tick <hours>` (funding clock), `markets`, `reset`. With a terminal
+  stdin it waits for commands; pipe commands in or run `demo`.
+- **Proven** (theorems, `simp`, no `sorry`): `pricePnl_short_neg` and
+  `fundingPnl_short_neg` — short PnL is exactly −long PnL, because the
+  side sign is applied outside the integer division — and
+  `pricePnl_flat`.
+- Modeled, not live: marks enter through stdin lines. The future data
+  source is this client's own RPC/TPU stack; today the feed boundary
+  is the command stream, and the demo uses clearly-labeled SAMPLE
+  marks. Perfect fills at mark, funding is the current rate held flat
+  over held hours (same simplification as the Python reference),
+  liquidation price is a displayed estimate and is never enforced, no
+  persistence between runs.
+
+## 2. x402 pay-per-call — `Poc/X402.lean`
+
+The x402 protocol core as pure functions + a CLI driver, mirroring the
+Python PoC (`~/workspace/poc-apps/x402-api/`) message-for-message:
+payment-requirements construction (scheme `exact`, network `solana`,
+real USDC mint, 0.01 USDC, the Python PoC's labeled demo payTo),
+challenge JSON rendering, pure-Lean base64 (strict RFC 4648), and
+payload validation with the same check order and reason strings.
+
+- Modes: `challenge`, `pay`, `verify <b64>`, `demo` (full round trip +
+  negative cases: garbage header, wrong network, missing signature,
+  wrong version).
+- Interop evidence: the Lean `pay` header is byte-identical to the
+  Python client's header for the same payload; Python headers verify
+  in Lean and Lean headers pass the Python shape check.
+- Modeled, not live: no HTTP listener — the CLI exchanges the exact
+  messages. Settlement is a **stub**: shape-check only, no ed25519
+  verification, nothing on-chain. The repo's real ed25519 lives in the
+  `lsc`-compiled `prog/` stack and is not importable from standard
+  Lean; that is the wiring gap. Production path is a facilitator's
+  `/verify` + `/settle`. Field extraction is string-based, not a
+  general JSON parser.
+
+## 3. Compressed airdrop — `Poc/Airdrop.lean`
+
+Everything about an airdrop that is genuinely Lean-possible today:
+the recipient list, its accounting, and a Merkle commitment with
+inclusion proofs — the artifact you would anchor on-chain or hand to
+the Light layer.
+
+- Pure-Lean SHA-256 (portable reference implementation; the fast one
+  lives in the `lsc` `prog/` stack and is not importable here),
+  anchored by the standard vectors for `""`, `"abc"`, and the 56-byte
+  two-block edge — all PASS.
+- 5 example recipients (placeholder addresses, never real wallets),
+  amounts summing to 6,000 base units; validation rejects duplicates
+  and zero amounts. Leaf = `sha256(address ‖ amountLE8)`, odd leaf
+  promoted unchanged (documented rule). Root:
+  `84e5ab903f37bf4f4efc56cd57087c3f316f3f8f4e44550d2e4295a5d8070eec`
+  — independently recomputed in Python/hashlib and matching, so the
+  root is externally correct, not merely self-consistent.
+- Modes: `root`, `prove <index>`, `test`.
+- Boundary, stated plainly: **no on-chain run.** Compressed-token
+  creation/minting needs Light RPC + Photon validity-proof
+  infrastructure, which has no Lean client today. This PoC produces
+  the commitment, proofs, and accounting that layer would consume.
+
+## 4. AMM — `Poc/Amm.lean`
+
+Constant-product pool (`x·y=k`) in `Nat`, fee on input in bps, first
+deposit mints `Nat.sqrt (a0·a1)` shares, later deposits mint
+min-proportional shares, withdrawals clamp to shares held. This is
+where Lean earns its keep:
+
+- **Proven in full generality** (the build is the proof check; zero
+  `sorry`):
+  - `swap_k_nondecreasing` — after any swap, for any pool, direction,
+    input, and fee, `r0'·r1' ≥ r0·r1`. Fees and rounding only grow k.
+  - `swap_out_lt_reserve` — a swap can never drain the pool.
+  - `removeLiq_le_reserves` — payouts never exceed reserves.
+  - `addLiq_shares_positive` — a positive first deposit mints shares.
+  - Supporting: `feeAfter_le`, `quoteOut_le`. A 3,024-case bounded
+    sweep runs as a redundant executable cross-check.
+- Demo shows k growing 1.000e12 → 1.210e12 across three swaps at
+  30 bps — fees visibly accruing to LPs.
+- Limitations: single pool, no oracle/slippage/deadline parameters,
+  no minimum-liquidity lock; a degenerate non-empty pool with a zero
+  reserve mints 0 shares on later deposits (Nat division by zero).
+- The demo driver is `Poc.Amm.demoMain`, reached through the thin
+  `Poc.AmmExe` exe root, so importing `Poc.Amm` never collides with
+  another module's `main`.
+
+## 5. Swap router — `Poc/Swap.lean`
+
+Quotes and guards only, built on `Poc.Amm`'s fixed API. Three tokens
+(A, B, C), direct and two-hop routes.
+
+- `quoteExactIn` folds `quoteOut` hop by hop. `quoteExactOut` walks
+  the path backwards and inverts each hop by search directly over
+  `quoteOut`, returning the *smallest* input whose exact-in quote
+  reaches the target — a true ceiling, independent of the AMM's
+  internal fee rounding. Returns `none` when a hop is asked for ≥ its
+  output reserve.
+- Route selection picks the better of direct vs two-hop (demo: shallow
+  direct pool 1,000 A → 499 C loses to two-hop 828 C; deep direct pool
+  wins in the second scenario). `checkSwap` enforces min-out slippage,
+  deadline, and non-zero amount, with time as a parameter — no wall
+  clock.
+- Tests: exact-out→exact-in round trip delivers ≥ promised, exact-out
+  minimality, multi-hop = manual composition, both route scenarios,
+  all three guard rejections + the accept path. 9/9.
+- Boundary: execution is out of scope. A real swap would be built as
+  an unsigned transaction by the client's tx layer (`prog/solana/`)
+  and signed/submitted by the usual gated path — none of that happens
+  here. Pool snapshots are static; no MEV/sandwich modeling.
+
+## What's next, if these grow up
+
+- Perps: plug the stdin feed boundary into the client's RPC layer.
+- x402: an HTTP front end + facilitator `/verify`/`/settle`; bridge
+  the `prog/` ed25519 into the check.
+- Airdrop: a Light RPC client is the whole missing piece — big.
+- AMM/Swaps: multi-pool routing and an unsigned-tx builder against
+  `prog/solana/tx.lean`.
