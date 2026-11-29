@@ -37,12 +37,15 @@ and the self-tests, so all three exercise the same code path.
   `fundingPnl_short_neg` — short PnL is exactly −long PnL, because the
   side sign is applied outside the integer division — and
   `pricePnl_flat`.
-- Modeled, not live: marks enter through stdin lines. The future data
-  source is this client's own RPC/TPU stack; today the feed boundary
-  is the command stream, and the demo uses clearly-labeled SAMPLE
-  marks. Perfect fills at mark, funding is the current rate held flat
-  over held hours (same simplification as the Python reference),
-  liquidation price is a displayed estimate and is never enforced, no
+- Modeled, not live: marks enter through stdin lines. The feed
+  boundary is the command stream, and the demo uses clearly-labeled
+  SAMPLE marks. The web front end (below) now also pulls real
+  Imperial/Phoenix market data and feeds it through that same
+  boundary; the Lean binary itself still reads stdin only — the
+  future in-client source is this repo's own RPC/TPU stack. Perfect
+  fills at mark, funding is the current rate held flat over held
+  hours (same simplification as the Python reference), liquidation
+  price is a displayed estimate and is never enforced, no
   persistence between runs.
 
 ## 2. x402 pay-per-call — `Poc/X402.lean`
@@ -151,7 +154,21 @@ static server, e.g. `python3 -m http.server -d poc/web`.
 
 - `perps.html` — feed sample marks, open paper longs/shorts with leverage,
   tick the funding clock, close positions. Replays the Lean demo exactly
-  (SOL long closes at +$99.90).
+  (SOL long closes at +$99.90). **Live data (added 2026-11-29):** a
+  "Live perps data — Imperial × Phoenix" panel fetches real market
+  data in-browser from Imperial's public API (no auth, CORS-open,
+  read-only): Phoenix venue mid, funding (%/hr and the desk's ppm/hr),
+  best bid/ask + spread, and max leverage, plus Imperial router
+  platform stats (24h volume, open interest with long/short split).
+  One click feeds the live Phoenix SOL/BTC marks + funding into the
+  desk through the same price boundary the Lean program uses. Phoenix
+  venue open interest can't be fetched from a browser (it comes from
+  the Vulcan CLI), so it is shown as a clearly labeled, timestamped
+  snapshot. On fetch failure the panel shows nothing rather than
+  invented numbers. The desk itself is unchanged: still paper-only,
+  and the JS live-data transforms were checked in node against
+  recorded API payloads, including opening a position in the
+  untouched desk core at a live mark.
 - `x402.html` — a five-step walk through the 402 flow with the real
   challenge JSON, the exact payment payload, and the 428-char `X-PAYMENT`
   header (byte-identical to the Lean/Python PoCs), including tamper
@@ -172,8 +189,9 @@ static server, e.g. `python3 -m http.server -d poc/web`.
 Honesty, same as the Lean side: these pages are interactive front ends
 for the Lean models. The Lean binaries remain the source of truth; each
 page's JS mirrors the Lean arithmetic (BigInt, truncating/floor division)
-but is not itself verified. Nothing here touches a wallet, signs, or
-talks to any network. The JS cores were checked in node against the Lean
+but is not itself verified. Nothing here touches a wallet or signs
+anything; only `perps.html` talks to a network at all, and only for
+read-only public market data (see its bullet above). The JS cores were checked in node against the Lean
 test vectors — perps 25/25, x402 payload/header byte-exact, airdrop
 23/23 (root + both proof vectors), AMM 44/44 (full demo sequence), swap
 15/15 — all matching.

@@ -90,8 +90,53 @@
     <p><strong>Honesty first:</strong> this page is only an interactive front end for the
     Lean model in <code>Poc/Perps.lean</code>. The Lean binary is the source of truth.
     The JavaScript below mirrors the Lean integer math, but it is <em>not</em> itself verified.
-    This is paper trading only — nothing here touches a wallet, signs anything, or talks to
-    any network or mainnet. Marks are sample or user-entered values, not live prices.</p>
+    This is paper trading only — nothing here touches a wallet, signs anything, or places
+    any order. The desk's own marks start as sample or user-entered values; the
+    <strong>Live perps data</strong> panel below pulls real market data from Imperial's
+    public API and the Phoenix venue feed it carries, and can feed those live marks into
+    the desk through the same price boundary the Lean program uses. Read-only data only.</p>
+  </div>
+
+  <div class="panel" id="live-panel">
+    <h2>Live perps data — Imperial × Phoenix</h2>
+    <p class="hint" id="live-status">Loading live data from Imperial's public API (no auth, read-only)…</p>
+    <h3 style="margin:14px 0 8px;font-size:14px;">Phoenix venue — live, via Imperial's Phoenix feed</h3>
+    <table>
+      <thead>
+        <tr><th class="l">Symbol</th><th>Mid ($)</th><th>Funding (%/hr)</th><th>Funding (ppm/hr)</th><th>Best bid</th><th>Best ask</th><th>Spread</th><th>Max lev</th><th>Data as of</th></tr>
+      </thead>
+      <tbody id="live-phoenix-body">
+        <tr><td class="empty" colspan="9">—</td></tr>
+      </tbody>
+    </table>
+    <h3 style="margin:16px 0 8px;font-size:14px;">Imperial router — platform stats, all routed venues (24h)</h3>
+    <table>
+      <thead>
+        <tr><th class="l">Symbol</th><th>Volume 24h ($)</th><th>Open interest ($)</th><th>Long OI ($)</th><th>Short OI ($)</th><th>Traders</th><th>Positions</th></tr>
+      </thead>
+      <tbody id="live-imperial-body">
+        <tr><td class="empty" colspan="7">—</td></tr>
+      </tbody>
+    </table>
+    <div class="row" style="margin-top:12px;">
+      <div class="field narrow"><button id="live-refresh-btn" class="secondary">Refresh live data</button></div>
+      <div class="field"><button id="live-feed-btn" class="demo">Feed live Phoenix marks into the desk (SOL + BTC)</button></div>
+    </div>
+    <div class="msg" id="live-msg"></div>
+    <p class="hint">Sources: <code>api.imperial.space</code> public endpoints
+    (<code>/phoenix/mark-prices</code>, <code>/funding-rates</code>, <code>/phoenix/depth</code>,
+    <code>/phoenix/markets</code>, <code>/stats/markets</code>), fetched in your browser at the
+    time shown — nothing is baked in or simulated. Phoenix funding is the venue's long rate;
+    the desk takes funding as integer ppm/hr (1% = 10,000 ppm), so the feed rounds to the
+    nearest ppm. Feeding live marks sets the desk's SOL/BTC price inputs below and re-marks
+    open paper positions — it never trades anything.</p>
+    <p class="hint"><strong>Phoenix open interest (snapshot, not live):</strong> the browser
+    cannot reach the Phoenix Vulcan CLI, so venue OI is shown as a labeled snapshot read
+    2026-11-29 19:30 UTC via <code>phx.py market ticker</code>: SOL 33,807.03 SOL (≈ $2.44M),
+    BTC 43.8637 BTC (≈ $2.65M), ETH 320.536 ETH (≈ $0.53M); 24h venue volume SOL $3,434,404 ·
+    BTC $5,691,504 · ETH $1,173,868. Vulcan funding at the same read: SOL 9.7 · BTC 12.4 ·
+    ETH 12.6 ppm/hr — same sign and size as the live feed above (SOL sampled 9.7 vs the
+    feed's ~7 ppm; the two feeds sample different instants).</p>
   </div>
 
   <div class="panel">
@@ -127,7 +172,7 @@
         </tr>
       </tbody>
     </table>
-    <p class="hint">Prefilled with the Lean demo scenario (SOL $100.00 @ 10 ppm/hr, BTC $60000.00 @ 10 ppm/hr). Editing a mark re-marks every open position on that symbol. Funding is applied flat at the current rate over the hours held, exactly as the Lean model does.</p>
+    <p class="hint">Prefilled with the Lean demo scenario (SOL $100.00 @ 10 ppm/hr, BTC $60000.00 @ 10 ppm/hr). Editing a mark re-marks every open position on that symbol. Funding is applied flat at the current rate over the hours held, exactly as the Lean model does. Or skip the typing: the Live perps data panel above can fill these inputs with real Phoenix venue marks and funding in one click.</p>
   </div>
 
   <div class="panel">
@@ -367,6 +412,197 @@ globalThis.PerpsCore = (function () {
 </script>
 
 <script>
+// LIVE-BEGIN — real perps market data: Imperial public API + the Phoenix
+// venue feed it carries. Read-only GETs, no auth, no keys. The transform
+// functions (buildRows and friends) are pure JSON -> row objects so they
+// can be checked in node against recorded API payloads; the DOM glue at
+// the bottom is thin. On any fetch failure the panel says so and shows
+// nothing — numbers are never invented.
+"use strict";
+globalThis.PerpsLive = (function () {
+  var API = "https://api.imperial.space/api/v1";
+  var SYMS = ["SOL", "BTC", "ETH"];
+
+  // Venue funding is quoted in percent per hour; the Lean desk takes
+  // integer ppm per hour. 1% = 10,000 ppm.
+  function pctToPpm(pct) { return Math.round(pct * 10000); }
+
+  // Price (JSON number, dollars) -> { micro: BigInt, text: "d.cccccc" }
+  // via integer micro-units, matching the desk's input format exactly.
+  function priceToMicro(price) {
+    var micro = BigInt(Math.round(price * 1000000));
+    var neg = micro < 0n;
+    var a = neg ? -micro : micro;
+    var frac = (a % 1000000n).toString().padStart(6, "0");
+    return { micro: micro, text: (neg ? "-" : "") + (a / 1000000n).toString() + "." + frac };
+  }
+
+  function fmtPrice(n) {
+    if (n === null || n === undefined || !isFinite(n)) return "—";
+    if (n >= 1000) return n.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+    if (n >= 1) return String(Number(n.toFixed(4)));
+    return String(Number(n.toFixed(6)));
+  }
+  function fmtUsd0(n) {
+    if (n === null || n === undefined || !isFinite(n)) return "—";
+    return "$" + Math.round(n).toLocaleString("en-US");
+  }
+  function fmtPct(p) {
+    if (p === null || p === undefined || !isFinite(p)) return "—";
+    return p.toFixed(6) + "%";
+  }
+  function fmtTimeMs(ms) {
+    if (!ms) return "—";
+    var d = new Date(ms);
+    function p2(x) { return String(x).padStart(2, "0"); }
+    return p2(d.getUTCHours()) + ":" + p2(d.getUTCMinutes()) + ":" + p2(d.getUTCSeconds()) + " UTC";
+  }
+
+  function findRow(rows, sym) {
+    if (!Array.isArray(rows)) return null;
+    for (var i = 0; i < rows.length; i++) if (rows[i].symbol === sym) return rows[i];
+    return null;
+  }
+
+  // payloads: { mids, funding, depth, markets, stats } — raw JSON bodies
+  // from /phoenix/mark-prices, /funding-rates, /phoenix/depth,
+  // /phoenix/markets, /stats/markets.
+  function buildRows(p) {
+    var phoenix = [], imperial = [];
+    for (var i = 0; i < SYMS.length; i++) {
+      var sym = SYMS[i];
+      var midRow = findRow(p.mids, sym);
+      var fundRow = p.funding ? findRow(p.funding.rows, sym) : null;
+      var fundPct = fundRow && fundRow.phoenix ? fundRow.phoenix.longFundingRatePerHourPercent : null;
+      var snap = p.depth && p.depth.snapshots ? p.depth.snapshots[sym] : null;
+      var mkt = findRow(p.markets, sym);
+      phoenix.push({
+        sym: sym,
+        mid: midRow ? midRow.mid : null,
+        fetchedAt: midRow ? midRow.fetchedAt : null,
+        fundingPct: (fundPct === undefined ? null : fundPct),
+        fundingPpm: (fundPct === null || fundPct === undefined) ? null : pctToPpm(fundPct),
+        bestBid: snap && snap.bids && snap.bids.length ? snap.bids[0].price : null,
+        bestAsk: snap && snap.asks && snap.asks.length ? snap.asks[0].price : null,
+        spread: snap && snap.bids && snap.bids.length && snap.asks && snap.asks.length
+          ? snap.asks[0].price - snap.bids[0].price : null,
+        maxLev: mkt ? mkt.maxLeverage : null
+      });
+      var st = p.stats ? findRow(p.stats.rows, sym) : null;
+      imperial.push({
+        sym: sym,
+        volumeUsd: st ? Number(st.volumeUsd) : null,
+        oiUsd: st ? Number(st.openInterestUsd) : null,
+        longOiUsd: st ? Number(st.longOiUsd) : null,
+        shortOiUsd: st ? Number(st.shortOiUsd) : null,
+        traders: st ? st.traderCount : null,
+        positions: st ? st.positionCount : null
+      });
+    }
+    return { phoenix: phoenix, imperial: imperial };
+  }
+
+  function fetchJson(path) {
+    return fetch(API + path).then(function (r) {
+      if (!r.ok) throw new Error(path + " -> HTTP " + r.status);
+      return r.json();
+    });
+  }
+
+  // Fetches all five endpoints; resolves { rows, fetchedAtMs } or rejects.
+  function fetchAll() {
+    return Promise.all([
+      fetchJson("/phoenix/mark-prices"),
+      fetchJson("/funding-rates"),
+      fetchJson("/phoenix/depth"),
+      fetchJson("/phoenix/markets"),
+      fetchJson("/stats/markets?period=24h")
+    ]).then(function (bodies) {
+      return {
+        rows: buildRows({ mids: bodies[0], funding: bodies[1], depth: bodies[2], markets: bodies[3], stats: bodies[4] }),
+        fetchedAtMs: Date.now()
+      };
+    });
+  }
+
+  return {
+    API: API, SYMS: SYMS,
+    pctToPpm: pctToPpm, priceToMicro: priceToMicro,
+    fmtPrice: fmtPrice, fmtUsd0: fmtUsd0, fmtPct: fmtPct, fmtTimeMs: fmtTimeMs,
+    buildRows: buildRows, fetchAll: fetchAll,
+    latest: null // { rows, fetchedAtMs } after a successful loadLive()
+  };
+})();
+// LIVE-END
+</script>
+
+<script>
+(function () {
+  var L = window.PerpsLive;
+  function $(id) { return document.getElementById(id); }
+  function esc(s) {
+    return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+  function td(v) { return '<td class="num">' + v + "</td>"; }
+
+  function renderLive(res) {
+    var pb = $("live-phoenix-body");
+    pb.innerHTML = "";
+    res.rows.phoenix.forEach(function (r) {
+      var tr = document.createElement("tr");
+      tr.innerHTML =
+        '<td class="l">' + esc(r.sym) + "</td>" +
+        td(L.fmtPrice(r.mid)) +
+        td(L.fmtPct(r.fundingPct)) +
+        td(r.fundingPpm === null ? "—" : r.fundingPpm.toString()) +
+        td(L.fmtPrice(r.bestBid)) +
+        td(L.fmtPrice(r.bestAsk)) +
+        td(r.spread === null ? "—" : L.fmtPrice(r.spread)) +
+        td(r.maxLev === null ? "—" : String(r.maxLev) + "x") +
+        td(L.fmtTimeMs(r.fetchedAt));
+      pb.appendChild(tr);
+    });
+    var ib = $("live-imperial-body");
+    ib.innerHTML = "";
+    res.rows.imperial.forEach(function (r) {
+      var tr = document.createElement("tr");
+      tr.innerHTML =
+        '<td class="l">' + esc(r.sym) + "</td>" +
+        td(L.fmtUsd0(r.volumeUsd)) +
+        td(L.fmtUsd0(r.oiUsd)) +
+        td(L.fmtUsd0(r.longOiUsd)) +
+        td(L.fmtUsd0(r.shortOiUsd)) +
+        td(r.traders === null ? "—" : String(r.traders)) +
+        td(r.positions === null ? "—" : String(r.positions));
+      ib.appendChild(tr);
+    });
+    $("live-status").textContent =
+      "Live — fetched " + new Date(res.fetchedAtMs).toISOString().replace("T", " ").slice(0, 19) +
+      " UTC from Imperial's public API; Phoenix rows are Phoenix venue data (orderbook/market feeds) " +
+      "served by that API. Read-only: no account, no keys, nothing signed.";
+  }
+
+  function loadLive() {
+    $("live-status").textContent = "Loading live data from Imperial's public API (no auth, read-only)…";
+    return L.fetchAll().then(function (res) {
+      L.latest = res;
+      renderLive(res);
+      return res;
+    }).catch(function (e) {
+      $("live-status").textContent =
+        "Live data unavailable right now (" + e.message + "). Nothing is shown rather than " +
+        "anything invented — the paper desk below still works with manual marks.";
+      return null;
+    });
+  }
+
+  $("live-refresh-btn").addEventListener("click", loadLive);
+  window.PerpsLive.loadLive = loadLive;
+  loadLive();
+})();
+</script>
+
+<script>
 (function () {
   var C = window.PerpsCore;
   var desk = C.createDesk();
@@ -458,6 +694,36 @@ globalThis.PerpsCore = (function () {
     log("<b>PRICE " + esc(sym) + "</b>: mark " + C.fmtMicro(mark) + ", funding " + fund.toString() + " ppm/hr");
     return true;
   }
+
+  // Feed the live Phoenix marks (loaded by the PerpsLive panel) into the
+  // desk through the same input boundary as a manual price feed: set the
+  // SOL/BTC inputs from the live rows, then run the normal feed path.
+  $("live-feed-btn").addEventListener("click", function () {
+    var L = window.PerpsLive;
+    if (!L.latest) {
+      setMsg("live-msg", "No live data loaded yet — use Refresh live data first.", "err");
+      return;
+    }
+    var fed = [];
+    L.latest.rows.phoenix.forEach(function (r) {
+      if (r.sym !== "SOL" && r.sym !== "BTC") return;
+      if (r.mid === null || r.fundingPpm === null) return;
+      var pm = L.priceToMicro(r.mid);
+      $("mark-" + r.sym).value = pm.text;
+      $("fund-" + r.sym).value = String(r.fundingPpm);
+      if (feedFromInputs(r.sym, true)) {
+        fed.push(r.sym + " mark " + pm.text + ", funding " + r.fundingPpm + " ppm/hr");
+      }
+    });
+    if (fed.length) {
+      setMsg("live-msg", "Live Phoenix marks fed into the desk: " + fed.join(" · ") +
+        " (fetched " + new Date(L.latest.fetchedAtMs).toISOString().replace("T", " ").slice(0, 19) + " UTC).", "ok");
+      log("<b>LIVE FEED</b> Phoenix venue marks via Imperial's public API fed into the desk — " + fed.join(" · "));
+      render();
+    } else {
+      setMsg("live-msg", "Live rows for SOL/BTC were incomplete — nothing was fed.", "err");
+    }
+  });
 
   document.querySelectorAll("[data-feed]").forEach(function (btn) {
     btn.addEventListener("click", function () {
