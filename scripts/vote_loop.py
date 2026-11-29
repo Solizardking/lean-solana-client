@@ -1,0 +1,670 @@
+#!/usr/bin/env python3
+"""Mainnet vote submission loop for the Lean Solana client validator.
+
+Drives out/lsc-vote (build with scripts/build_vote.sh): fetches cluster
+state over the owner's Helius mainnet RPC helper, reconciles the local
+Tower mirror against the on-chain vote account, builds the decision
+record, lets the Lean binary decide + sign, and (only when explicitly
+armed) submits and confirms the transaction.
+
+Fail-closed throughout: any RPC disagreement, tower/on-chain mismatch,
+stale blockhash, unparseable account, or low fee balance skips the vote
+and logs — nothing is ever forced.
+
+Arming: sending requires BOTH the --live flag and the environment
+variable LEAN_VOTE_LIVE=1. Default is dry-run: the signed transaction
+is built and its signature shown, but nothing is submitted and the
+local tower is not advanced.
+
+Secrets: the identity/vote seeds are read from the vulcan wallet files
+in-process and piped to the Lean binary over stdin only. They are never
+printed, logged, written to the state directory, or passed in argv.
+
+State: ~/.vulcan/lean-vote-state/ (0700) — tower.json (local mirror),
+forks.json (slot -> [parent, blockhash] cache; parents are immutable),
+vote-loop.log. Writes are atomic (tmp + rename).
+
+Usage:
+    vote_loop.py status                 read-only report
+    vote_loop.py init [--live]          create + initialize vote account
+    vote_loop.py run [--live]           one vote cycle
+    vote_loop.py run --loop 10 --sleep 20 [--live]
+"""
+import base64
+import json
+import os
+import struct
+import subprocess
+import sys
+import time
+
+REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+RPC_HELPER = os.path.expanduser("~/workspace/solana-rpc/helius_mainnet_rpc.py")
+LSC_VOTE = os.path.join(REPO, "out", "lsc-vote")
+WALLETS = os.path.expanduser("~/.vulcan/wallets")
+STATE_DIR = os.path.expanduser("~/.vulcan/lean-vote-state")
+IDENTITY_PK = "Bo4AgZ7XfCTZzhBSP29DP629d7Hc4ZXR4kpr2TFvuYxL"
+VOTE_PK = "9QG7ytLNGAZgzcC6s4PT2uGrjeScyzB1uxSR79Xt4ZH7"
+VOTE_RENT_LAMPORTS = 27076800          # verified on mainnet for 3762 B
+COMMISSION = 100
+MIN_IDENTITY_BALANCE = 50_000_000      # 0.05 SOL runway floor: stop voting
+STAKE_SCALE = 1_000_000                # stake units passed to the binary
+
+_ALPH = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
+
+
+def b58d(s):
+    n = 0
+    for c in s:
+        n = n * 58 + _ALPH.index(c)
+    pad = len(s) - len(s.lstrip("1"))
+    b = n.to_bytes((n.bit_length() + 7) // 8, "big") if n else b""
+    return b"\x00" * pad + b
+
+
+def b58e(b):
+    n = int.from_bytes(b, "big")
+    out = ""
+    while n:
+        n, r = divmod(n, 58)
+        out = _ALPH[r] + out
+    pad = len(b) - len(b.lstrip(b"\x00"))
+    return "1" * pad + (out or "1" * (1 if not b else 0))
+
+
+VOTE_PROGRAM = b58d("Vote111111111111111111111111111111111111111")
+RENT_SYSVAR = b58d("SysvarRent111111111111111111111111111111111")
+CLOCK_SYSVAR = b58d("SysvarC1ock11111111111111111111111111111111")
+SLOTHASHES_SYSVAR = "SysvarS1otHashes111111111111111111111111111"
+
+# ------------------------------------------------------------- logging --
+def log(msg):
+    line = "%s %s" % (time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), msg)
+    print(line, flush=True)
+    try:
+        os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+        with open(os.path.join(STATE_DIR, "vote-loop.log"), "a") as f:
+            f.write(line + "\n")
+    except OSError:
+        pass
+
+
+class FailClosed(Exception):
+    pass
+
+
+# ----------------------------------------------------------------- RPC --
+def rpc(method, params):
+    """One call through the owner's Helius helper; one retry on transport
+    failure; anything else raises FailClosed."""
+    for attempt in (1, 2):
+        try:
+            p = subprocess.run(
+                [sys.executable, RPC_HELPER, "--method", method,
+                 "--params", json.dumps(params)],
+                capture_output=True, text=True, timeout=45)
+        except subprocess.TimeoutExpired:
+            if attempt == 2:
+                raise FailClosed("RPC %s timed out" % method)
+            continue
+        if p.returncode != 0:
+            if attempt == 2:
+                raise FailClosed("RPC %s failed: %s"
+                                 % (method, p.stderr.strip()[:200]))
+            continue
+        try:
+            resp = json.loads(p.stdout)
+        except json.JSONDecodeError:
+            raise FailClosed("RPC %s: unparseable response" % method)
+        if isinstance(resp, dict) and "error" in resp:
+            raise FailClosed("RPC %s error: %s" % (method, resp["error"]))
+        return resp.get("result", resp) if isinstance(resp, dict) else resp
+    raise FailClosed("RPC %s: unreachable" % method)
+
+
+def account_data(pubkey):
+    r = rpc("getAccountInfo", [pubkey, {"encoding": "base64"}])
+    v = r.get("value") if isinstance(r, dict) else None
+    if v is None:
+        return None, None
+    return base64.b64decode(v["data"][0]), v
+
+
+# -------------------------------------------------------------- wallets --
+# Pure-Python ed25519 pubkey derivation (same construction as the test
+# fixture generators) — used ONLY to verify the wallet file's stated
+# pubkey matches its seed before the seed is trusted.
+_Q = 2**255 - 19
+_D = (-121665 * pow(121666, _Q - 2, _Q)) % _Q
+_BY = (4 * pow(5, _Q - 2, _Q)) % _Q
+_BX = pow((_BY * _BY - 1) * pow(_D * _BY * _BY + 1, _Q - 2, _Q) % _Q,
+          (_Q + 3) // 8, _Q)
+if _BX & 1:
+    _BX = _Q - _BX
+
+
+def _ed_add(P, Q):
+    x1, y1 = P
+    x2, y2 = Q
+    t = _D * x1 * x2 * y1 * y2 % _Q
+    return ((x1 * y2 + x2 * y1) * pow(1 + t, _Q - 2, _Q) % _Q,
+            (y1 * y2 + x1 * x2) * pow(1 - t, _Q - 2, _Q) % _Q)
+
+
+def _ed_mul(P, e):
+    R = (0, 1)
+    while e:
+        if e & 1:
+            R = _ed_add(R, P)
+        P = _ed_add(P, P)
+        e >>= 1
+    return R
+
+
+def pubkey_of_seed(seed):
+    import hashlib
+    h = hashlib.sha512(seed).digest()
+    a = int.from_bytes(h[:32], "little")
+    a &= (1 << 254) - 8
+    a |= (1 << 254)
+    x, y = _ed_mul((_BX, _BY), a)
+    return (y | ((x & 1) << 255)).to_bytes(32, "little")
+
+
+def load_wallet(name, expected_pk):
+    path = os.path.join(WALLETS, name + ".json")
+    with open(path) as f:
+        w = json.load(f)
+    if w.get("public_key") != expected_pk:
+        raise FailClosed("%s: pubkey mismatch with the recorded identity"
+                         % name)
+    secret = bytes(w["secret"])
+    if len(secret) != 64:
+        raise FailClosed("%s: malformed secret field" % name)
+    seed = secret[:32]
+    if pubkey_of_seed(seed) != b58d(expected_pk):
+        raise FailClosed("%s: seed does not derive the recorded pubkey"
+                         % name)
+    return seed
+
+
+# ---------------------------------------------------------------- state --
+def state_path(name):
+    return os.path.join(STATE_DIR, name)
+
+
+def load_json(name, default):
+    try:
+        with open(state_path(name)) as f:
+            return json.load(f)
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+def save_json(name, obj):
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    tmp = state_path(name + ".tmp")
+    with open(tmp, "w") as f:
+        json.dump(obj, f)
+    os.replace(tmp, state_path(name))
+
+
+def tower_block_bytes(tower):
+    out = struct.pack("<QQQQ", tower["root_flag"], tower["root"],
+                      len(tower["lockouts"]), tower["last_voted"])
+    cells = list(tower["lockouts"]) + [[0, 0]] * (31 - len(tower["lockouts"]))
+    for s, cc in cells:
+        out += struct.pack("<QQ", s, cc)
+    assert len(out) == 528
+    return out
+
+
+def tower_from_block(data):
+    rf, root, n, last = struct.unpack_from("<QQQQ", data, 0)
+    locks = []
+    for i in range(n):
+        s, cc = struct.unpack_from("<QQ", data, 32 + 16 * i)
+        locks.append([s, cc])
+    return {"root_flag": rf, "root": root, "last_voted": last,
+            "lockouts": locks}
+
+
+def fresh_tower():
+    return {"root_flag": 1, "root": 0, "last_voted": 0, "lockouts": []}
+
+
+def record_py(tower, slot):
+    """Python mirror of the Tower recording rules (for stake inputs)."""
+    if slot <= tower["last_voted"]:
+        return 0
+    locks = [list(x) for x in tower["lockouts"]]
+    while locks and locks[-1][0] + (1 << locks[-1][1]) < slot:
+        locks.pop()
+    code = 1
+    root = tower["root"]
+    if len(locks) == 31:
+        root = locks.pop(0)[0]
+        code = 2
+    locks.append([slot, 1])
+    n = len(locks)
+    for i in range(n):
+        if n > i + locks[i][1]:
+            locks[i][1] += 1
+    tower["root"] = root
+    tower["lockouts"] = locks
+    tower["last_voted"] = slot
+    return code
+
+
+# ------------------------------------------------------- account parses --
+def parse_vote_state(data):
+    if data is None or len(data) < 77:
+        raise FailClosed("vote account data too short")
+    version = struct.unpack_from("<I", data, 0)[0]
+    if version != 1:
+        raise FailClosed("vote account: unexpected state version %d"
+                         % version)
+    node = data[4:36]
+    off = 69
+    n = struct.unpack_from("<Q", data, off)[0]
+    off += 8
+    if n > 31 or len(data) < off + 12 * n + 1:
+        raise FailClosed("vote account: implausible lockout count %d" % n)
+    locks = []
+    for _ in range(n):
+        s = struct.unpack_from("<Q", data, off)[0]
+        cc = struct.unpack_from("<I", data, off + 8)[0]
+        off += 12
+        locks.append([s, cc])
+    flag = data[off]
+    off += 1
+    root = 0
+    root_flag = 0
+    if flag == 1:
+        root = struct.unpack_from("<Q", data, off)[0]
+        root_flag = 1
+    elif flag != 0:
+        raise FailClosed("vote account: bad root option tag")
+    return {"node": node, "lockouts": locks, "root": root,
+            "root_flag": root_flag}
+
+
+def parse_slothashes(data, cluster_slot):
+    if data is None or len(data) < 8:
+        raise FailClosed("SlotHashes sysvar unreadable")
+    n = struct.unpack_from("<Q", data, 0)[0]
+    if n == 0 or n > 512 or len(data) < 8 + 40 * n:
+        raise FailClosed("SlotHashes: implausible entry count %d" % n)
+    entries = []
+    off = 8
+    for _ in range(n):
+        s = struct.unpack_from("<Q", data, off)[0]
+        entries.append((s, data[off + 8:off + 40]))
+        off += 40
+    entries.sort(key=lambda e: e[0], reverse=True)
+    newest = entries[0][0]
+    # the sysvar records slots as blocks are produced, while getSlot
+    # defaults to finalized — the newest entry legitimately runs ahead
+    # by a few dozen slots; anything beyond that means a bad parse
+    if newest > cluster_slot + 64 or cluster_slot - newest > 1000:
+        raise FailClosed("SlotHashes newest slot %d vs cluster slot %d: "
+                         "parse suspect" % (newest, cluster_slot))
+    return entries
+
+
+# ------------------------------------------------------------ fork data --
+def is_ancestor(forks, anc, slot):
+    cur = slot
+    for _ in range(512):
+        if cur == anc:
+            return True
+        if cur < anc or str(cur) not in forks:
+            return False
+        cur = forks[str(cur)][0]
+    return False
+
+
+def ensure_chain(forks, cand, floor_slot):
+    """Guarantee the fork cache holds every parent link from the
+    candidate down to floor_slot (cache hits are free; at most 600
+    getBlock fetches). False = chain incomplete = fail-closed."""
+    slot = cand
+    fetches = 0
+    while slot > floor_slot:
+        if str(slot) in forks:
+            slot = forks[str(slot)][0]
+            continue
+        if fetches >= 600:
+            return False
+        r = rpc("getBlock", [slot, {"encoding": "json",
+                                    "transactionDetails": "none",
+                                    "rewards": False,
+                                    "maxSupportedTransactionVersion": 0}])
+        if not r or "parentSlot" not in r or "blockhash" not in r:
+            return False
+        forks[str(slot)] = [r["parentSlot"], r["blockhash"]]
+        slot = r["parentSlot"]
+        fetches += 1
+    return True
+
+
+def chain_records(forks, cand, floor_slot, hash_by_slot):
+    """The candidate's ancestor chain as (slot, parent, bank hash)
+    records, candidate first — the only fork data the binary needs.
+    Hashes come from the SlotHashes sysvar (bank hashes); the binary
+    only walks slot/parent links, the hash field is informational."""
+    out = []
+    slot = cand
+    while True:
+        parent = forks[str(slot)][0]
+        out.append((slot, parent, hash_by_slot.get(slot, bytes(32))))
+        if parent <= floor_slot or parent == slot:
+            return out
+        slot = parent
+
+
+def stake_inputs(forks, post_tower, cand, last_voted):
+    """(forkStake8, forkStake4, totalStake, switchStake) in lamports,
+    from getVoteAccounts. Unknown ancestry counts AGAINST the fork
+    (conservative: thresholds get stricter, never looser)."""
+    r = rpc("getVoteAccounts", [])
+    accounts = (r.get("current", []) + r.get("delinquent", []))
+    total = sum(a["activatedStake"] for a in accounts)
+
+    def nth_lockout_slot(depth):
+        locks = post_tower["lockouts"]
+        if len(locks) <= depth:
+            return None
+        return locks[len(locks) - 1 - depth][0]
+
+    def fork_stake(depth):
+        s = nth_lockout_slot(depth)
+        if s is None:
+            return total
+        out = 0
+        for a in accounts:
+            lv = a["lastVote"]
+            if lv == s or is_ancestor(forks, s, lv):
+                out += a["activatedStake"]
+        return out
+
+    other = 0
+    for a in accounts:
+        lv = a["lastVote"]
+        on_ours = (lv == cand or lv == last_voted
+                   or is_ancestor(forks, lv, cand)
+                   or is_ancestor(forks, cand, lv))
+        if not on_ours:
+            other += a["activatedStake"]
+    return fork_stake(8), fork_stake(4), total, other
+
+
+# ------------------------------------------------------------- lsc-vote --
+def run_binary(record):
+    p = subprocess.run([LSC_VOTE], input=record, capture_output=True,
+                       timeout=60)
+    if p.returncode != 0:
+        raise FailClosed("lsc-vote exited %d" % p.returncode)
+    out = {}
+    for line in p.stdout.decode().strip().splitlines():
+        if "=" in line:
+            k, v = line.split("=", 1)
+            out[k] = v
+    if "decision" not in out:
+        raise FailClosed("lsc-vote produced no decision")
+    return out
+
+
+def send_and_confirm(tx_bytes):
+    sig = b58e(tx_bytes[1:65])
+    rpc("sendTransaction", [base64.b64encode(tx_bytes).decode(),
+                            {"skipPreflight": False,
+                             "preflightCommitment": "confirmed"}])
+    for _ in range(30):
+        r = rpc("getSignatureStatuses", [[sig],
+                                         {"searchTransactionHistory": True}])
+        vals = r.get("value", []) if isinstance(r, dict) else []
+        if vals and vals[0]:
+            if vals[0].get("err"):
+                raise FailClosed("transaction %s failed on-chain: %s"
+                                 % (sig, vals[0]["err"]))
+            if vals[0].get("confirmationStatus") in ("confirmed",
+                                                     "finalized"):
+                return sig
+        time.sleep(2)
+    raise FailClosed("transaction %s not confirmed in 60s" % sig)
+
+
+def armed(live_flag):
+    return bool(live_flag and os.environ.get("LEAN_VOTE_LIVE") == "1")
+
+
+# -------------------------------------------------------------- commands --
+def cmd_status():
+    slot = rpc("getSlot", [])
+    bal = rpc("getBalance", [IDENTITY_PK])
+    bal = bal["value"] if isinstance(bal, dict) else bal
+    data, info = account_data(VOTE_PK)
+    tower = load_json("tower.json", None)
+    print("cluster slot:        %d" % slot)
+    print("identity:            %s" % IDENTITY_PK)
+    print("identity balance:    %d lamports (%.4f SOL)"
+          % (bal, bal / 1e9))
+    print("vote account:        %s" % VOTE_PK)
+    if data is None:
+        print("vote account state:  NOT CREATED")
+    else:
+        vs = parse_vote_state(data)
+        print("vote account state:  owner=%s node_match=%s lockouts=%s "
+              "root=%s" % (info["owner"],
+                           vs["node"] == b58d(IDENTITY_PK),
+                           vs["lockouts"], vs["root"]))
+    print("local tower:         %s" % (tower if tower else "none"))
+    return 0
+
+
+def cmd_init(live_flag):
+    data, _ = account_data(VOTE_PK)
+    if data is not None:
+        log("init: vote account already exists on-chain; nothing to do")
+        return 0
+    bal = rpc("getBalance", [IDENTITY_PK])
+    bal = bal["value"] if isinstance(bal, dict) else bal
+    need = VOTE_RENT_LAMPORTS + 10000
+    if bal < need:
+        log("init: identity balance %d < required %d (rent + fees); "
+            "fund %s first" % (bal, need, IDENTITY_PK))
+        return 2
+    bh = rpc("getLatestBlockhash", [])["value"]
+    payer_seed = load_wallet("lean-validator", IDENTITY_PK)
+    vote_seed = load_wallet("lean-vote", VOTE_PK)
+    rec = bytearray(216)
+    struct.pack_into("<Q", rec, 0, 0)
+    rec[8:40] = payer_seed
+    rec[40:72] = vote_seed
+    rec[72:104] = VOTE_PROGRAM
+    rec[104:136] = RENT_SYSVAR
+    rec[136:168] = CLOCK_SYSVAR
+    rec[168:200] = b58d(bh["blockhash"])
+    struct.pack_into("<Q", rec, 200, VOTE_RENT_LAMPORTS)
+    struct.pack_into("<Q", rec, 208, COMMISSION)
+    out = run_binary(bytes(rec))
+    tx = bytes.fromhex(out["tx"])
+    if not armed(live_flag):
+        log("init: DRY-RUN — create+init tx built (%d bytes), payer "
+            "signature %s; not submitted (arm with --live and "
+            "LEAN_VOTE_LIVE=1)" % (len(tx), b58e(tx[1:65])))
+        return 0
+    sig = send_and_confirm(tx)
+    data, info = account_data(VOTE_PK)
+    vs = parse_vote_state(data)
+    if info["owner"] != "Vote111111111111111111111111111111111111111" \
+            or vs["node"] != b58d(IDENTITY_PK):
+        raise FailClosed("init: post-create verification failed")
+    save_json("tower.json", fresh_tower())
+    log("init: vote account created + initialized, tx %s; on-chain "
+        "state verified (node = identity, commission %d)"
+        % (sig, COMMISSION))
+    return 0
+
+
+def reconcile(onchain):
+    """Local tower mirror vs on-chain state. Returns the tower to use."""
+    local = load_json("tower.json", None)
+    chain = {"root_flag": onchain["root_flag"], "root": onchain["root"],
+             "last_voted": onchain["lockouts"][-1][0]
+             if onchain["lockouts"] else 0,
+             "lockouts": onchain["lockouts"]}
+    if local is None:
+        save_json("tower.json", chain)
+        log("reconcile: adopted on-chain tower as the local mirror "
+            "(lockouts=%d, root=%d)" % (len(chain["lockouts"]),
+                                        chain["root"]))
+        return chain
+    if local != chain:
+        raise FailClosed(
+            "tower mismatch: local %s vs on-chain %s — refusing to vote"
+            % (local, chain))
+    return local
+
+
+def cmd_run(live_flag):
+    data, info = account_data(VOTE_PK)
+    if data is None:
+        log("run: vote account not created yet (run `init` after "
+            "funding); skipping")
+        return 0
+    if info["owner"] != "Vote111111111111111111111111111111111111111":
+        raise FailClosed("vote account owner is not the vote program")
+    onchain = parse_vote_state(data)
+    if onchain["node"] != b58d(IDENTITY_PK):
+        raise FailClosed("vote account node pubkey is not the identity")
+    tower = reconcile(onchain)
+
+    bal = rpc("getBalance", [IDENTITY_PK])
+    bal = bal["value"] if isinstance(bal, dict) else bal
+    if bal < MIN_IDENTITY_BALANCE:
+        log("run: identity balance %d below the %.3f SOL runway floor; "
+            "skipping" % (bal, MIN_IDENTITY_BALANCE / 1e9))
+        return 0
+
+    slot = rpc("getSlot", [])   # finalized
+    sh_data, _ = account_data(SLOTHASHES_SYSVAR)
+    entries = parse_slothashes(sh_data, slot)
+    # Vote for the newest ROOTED sysvar slot: near-tip sysvar entries
+    # sit on unrooted forks whose hashes getBlock may legitimately
+    # disagree with, while a rooted slot has exactly one hash and is
+    # an ancestor of every live fork. The vote program checks the
+    # update hash against this sysvar, so the sysvar is authoritative.
+    cand = None
+    cand_hash = None
+    for s, h in entries:
+        if s <= slot and s > tower["last_voted"] and s > tower["root"]:
+            cand, cand_hash = s, h
+            break
+    if cand is None:
+        log("run: no new slot to vote for (last voted %d, root %d, "
+            "cluster %d); skipping" % (tower["last_voted"], tower["root"],
+                                       slot))
+        return 0
+
+    forks = load_json("forks.json", {})
+    # ancestry is only ever needed for existing lockouts (the candidate
+    # itself is trivially its own ancestor); an empty tower needs none
+    floor = min([x[0] for x in tower["lockouts"]]) if tower["lockouts"] \
+        else cand
+    if not ensure_chain(forks, cand, floor):
+        raise FailClosed("could not complete the candidate fork chain "
+                         "down to slot %d" % floor)
+    save_json("forks.json", forks)
+    # NOTE: the update hash is the candidate's BANK hash, taken from
+    # the SlotHashes sysvar — that is what the vote program checks.
+    # It is NOT the getBlock "blockhash" (a PoH entry hash); the two
+    # differ by construction, so no cross-check applies. getBlock is
+    # used only for parent links above.
+
+    bh = rpc("getLatestBlockhash", [])["value"]
+    height = rpc("getBlockHeight", [])
+    if height > bh["lastValidBlockHeight"]:
+        raise FailClosed("latest blockhash already expired")
+
+    post = json.loads(json.dumps(tower))
+    record_py(post, cand)
+    fs8, fs4, total, other = stake_inputs(forks, post, cand,
+                                          tower["last_voted"])
+
+    seed = load_wallet("lean-validator", IDENTITY_PK)
+    rec = bytearray(752)
+    struct.pack_into("<Q", rec, 0, 1)
+    rec[8:40] = seed
+    rec[40:72] = b58d(VOTE_PK)
+    rec[72:104] = VOTE_PROGRAM
+    rec[104:136] = b58d(bh["blockhash"])
+    struct.pack_into("<Q", rec, 152, cand)
+    rec[160:192] = cand_hash
+    struct.pack_into("<Q", rec, 192, fs8 // STAKE_SCALE)
+    struct.pack_into("<Q", rec, 200, fs4 // STAKE_SCALE)
+    struct.pack_into("<Q", rec, 208, total // STAKE_SCALE)
+    struct.pack_into("<Q", rec, 216, other // STAKE_SCALE)
+    rec[224:752] = tower_block_bytes(tower)
+    hash_by_slot = {s_: h for s_, h in entries}
+    chain = chain_records(forks, cand, floor, hash_by_slot) \
+        if tower["lockouts"] else []
+    frec = bytearray()
+    frec += struct.pack("<Q", len(chain))
+    for s_, parent, h in chain:
+        frec += struct.pack("<QQ", s_, parent) + h
+    out = run_binary(bytes(rec) + bytes(frec))
+    if out["decision"] != "1":
+        log("run: Tower decision = skip for slot %d (lockout, "
+            "threshold, or switch rule); nothing submitted" % cand)
+        return 0
+    tx = bytes.fromhex(out["tx"])
+    if not armed(live_flag):
+        log("run: DRY-RUN — vote for slot %d built (%d bytes, "
+            "switch=%s), signature %s; not submitted"
+            % (cand, len(tx), out.get("switch"), b58e(tx[1:65])))
+        return 0
+    sig = send_and_confirm(tx)
+    save_json("tower.json", tower_from_block(bytes.fromhex(out["tower"])))
+    log("run: vote for slot %d LANDED, tx %s (switch=%s)"
+        % (cand, sig, out.get("switch")))
+    return 0
+
+
+def main():
+    args = sys.argv[1:]
+    live_flag = "--live" in args
+    args = [a for a in args if a != "--live"]
+    if not args:
+        print(__doc__)
+        return 2
+    cmd = args[0]
+    try:
+        if cmd == "status":
+            return cmd_status()
+        if cmd == "init":
+            return cmd_init(live_flag)
+        if cmd == "run":
+            loops = 1
+            sleep_s = 20
+            if "--loop" in args:
+                loops = int(args[args.index("--loop") + 1])
+            if "--sleep" in args:
+                sleep_s = int(args[args.index("--sleep") + 1])
+            for i in range(loops):
+                rc = cmd_run(live_flag)
+                if rc != 0:
+                    return rc
+                if i + 1 < loops:
+                    time.sleep(sleep_s)
+            return 0
+        print("unknown command: %s" % cmd)
+        return 2
+    except FailClosed as e:
+        log("FAIL-CLOSED: %s" % e)
+        return 2
+
+
+if __name__ == "__main__":
+    sys.exit(main())
