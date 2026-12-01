@@ -1,0 +1,199 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solana OS p-token PoC — SPL Token semantics (Pinocchio), proved in Lean</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #0b0b14; color: #e8e8f0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 20px 16px 48px; }
+  nav { margin-bottom: 14px; }
+  nav a { color: #9a9ab0; text-decoration: none; font-size: 14px; }
+  nav a:hover { color: #14F195; }
+  h1 {
+    font-size: 26px; margin: 4px 0 6px;
+    background: linear-gradient(90deg,#9945FF,#14F195);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sub { color: #9a9ab0; margin: 0 0 16px; font-size: 14px; }
+  .panel {
+    background: #14141f; border: 1px solid #26263a; border-radius: 10px;
+    padding: 16px 18px; margin-bottom: 16px;
+  }
+  .panel h2 { font-size: 15px; margin: 0 0 10px; color: #e8e8f0; letter-spacing: .02em; }
+  .banner {
+    border: 1px solid #9945FF; border-radius: 10px; padding: 14px 18px;
+    background: #14141f; margin-bottom: 16px; font-size: 14px;
+  }
+  .banner strong { color: #14F195; }
+  .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #log {
+    font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; color: #c9c9da;
+    background: #0b0b14; border: 1px solid #26263a; border-radius: 8px;
+    padding: 10px 12px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  }
+  .thm { margin: 0 0 8px; font-size: 14px; }
+  .thm .name { font-family: ui-monospace, Menlo, monospace; color: #9945FF; font-weight: 600; }
+  .thm .tag { font-size: .68rem; vertical-align: middle; border-radius: 6px; padding: 2px 7px; margin-left: 8px; font-weight: 700; }
+  .tag.proved { background: #14F195; color: #0b0b14; }
+  .tag.assump { background: #9945FF; color: #fff; }
+  .tag.notmodeled { background: #26263a; color: #9a9ab0; }
+  .thm:last-child { margin-bottom: 0; }
+  .note { color: #9a9ab0; font-size: 13px; margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #26263a; }
+  th { color: #9a9ab0; font-weight: 600; }
+  td.mono, th.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><a href="index.html">← all PoCs</a></nav>
+  <h1>Solana OS p-token PoC</h1>
+  <p class="sub">p-token — Anza's Pinocchio rewrite of the SPL Token program (SIMD-0266), live on mainnet at the <strong>same program id</strong> <span class="num">TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA</span> with a byte-compatible instruction set — modeled in pure Lean 4 as <span class="num">Poc/PToken.lean</span>: the full core instruction semantics plus p-token's three additions, with the safety claims as kernel-checked theorems. Pinocchio stays exactly as it is; this gives its token semantics a machine-checked specification.</p>
+
+  <div class="banner">
+    <strong>Honesty banner.</strong> This page explains the Lean model in
+    <span class="num">Poc/PToken.lean</span>. The <strong>Lean binary is the source of truth</strong>:
+    the properties below are proven <em>there</em> — in Lean, checked by <span class="num">lake build</span>,
+    with zero <span class="num">sorry</span>/<span class="num">admit</span>/<span class="num">native_decide</span>.
+    This page is a static explainer; it runs no model code. The proofs are about the
+    <strong>Lean model's semantics</strong> — a specification-level proof, <strong>not</strong> a proof about
+    Anza's deployed Rust/Pinocchio binary; refinement down to sBPF via the lean-svm certified-compiler
+    bridge is the path, not a done step. <strong>Token-2022 extensions are out of scope</strong> (core
+    instruction set only). Multisig signer sets are modeled as a <strong>single-key abstraction</strong>,
+    as in the other PoCs. The CU figures quoted below are <strong>Anza's published numbers</strong>,
+    not measured by us. Nothing here touches a wallet or talks to any network.
+  </div>
+
+  <div class="panel">
+    <h2>The core instruction set — SPL-compatible semantics</h2>
+    <p class="thm">State is a list of <span class="name">Mint</span> records (supply, decimals, mint/freeze authorities as options — <span class="num">none</span> once renounced, initialized flag, lamports + rent-exempt reserve) and <span class="name">Account</span> records (mint, owner, amount, delegate with remaining allowance, close authority, frozen flag, lamports), plus a wallet lamport ledger that the lamport-moving instructions pay into. Keys are <span class="num">Nat</span> ids, this repo's convention.</p>
+    <p class="thm"><span class="name">transfer</span> — owner-or-delegate authorization, same mint, neither side frozen, sufficient funds. The debit lands before the credit is computed, so a <strong>self-transfer nets to zero</strong>, as on-chain. A delegate's allowance <strong>decreases by exactly the amount</strong> and is <strong>cleared at zero</strong> — SPL's rule, modeled in <span class="name">afterSpend</span>. <span class="name">transferChecked</span> / <span class="name">mintToChecked</span> additionally require the instruction's decimals to equal the mint's.</p>
+    <p class="thm"><span class="name">mintTo</span> — mint-authority-signed only, unfrozen destination; supply rises by exactly the amount. <span class="name">burn</span> — owner-or-delegate, unfrozen; amount and supply drop together. <span class="name">approve</span> / <span class="name">revoke</span> — owner-signed delegate management. <span class="name">setAuthority</span> — mint kinds (mintTokens, freezeAccount) signed by the current authority of that kind; account kinds (accountOwner — the new owner is a key, never <span class="num">none</span> — and closeAccount). Setting a mint authority to <span class="num">none</span> <strong>renounces it irreversibly</strong>. <span class="name">freezeAccount</span> / <span class="name">thawAccount</span> — the mint's freeze authority only. <span class="name">closeAccount</span> — zero balance, owner- or close-authority-signed; the account is removed and its lamports are paid to the destination wallet.</p>
+  </div>
+
+  <div class="panel">
+    <h2>The three p-token additions (SIMD-0266)</h2>
+    <p class="thm"><span class="name">batch</span> (discriminator 255) — one instruction carrying a list of sub-instructions, executed in order, <strong>all-or-nothing</strong>: any failure returns <span class="num">none</span> and the caller's state is untouched. There is deliberately <strong>no batch constructor inside the sub-instruction type</strong>, so a batch cannot contain a batch — matching the program, which forbids nested batches.</p>
+    <p class="thm"><span class="name">withdrawExcessLamports</span> — an account (or mint) holding lamports above its rent-exempt reserve withdraws the excess: the token-account form is owner-signed and pays the owner's wallet; the mint form is mint-authority-signed and pays the authority's wallet. The reserve stays behind, exactly.</p>
+    <p class="thm"><span class="name">unwrapLamports</span> — native (wrapped-SOL) mints only, owner-signed: the token amount, the mint supply, and the account's lamports each drop by the unwrapped amount, the owner's wallet gains the same amount, and the rent-exempt reserve must remain.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Why p-token — Anza's published compute figures</h2>
+    <table>
+      <tr><th>Instruction</th><th>p-token</th><th>SPL Token</th></tr>
+      <tr><td>transfer</td><td class="mono">76 CU</td><td class="mono">4,645 CU</td></tr>
+      <tr><td>transferChecked</td><td class="mono">105 CU</td><td class="mono">6,200 CU</td></tr>
+      <tr><td>mintTo</td><td class="mono">119 CU</td><td class="mono">4,538 CU</td></tr>
+    </table>
+    <p class="note">Reference points from Anza's p-token materials (solana.com/upgrades/p-token, SIMD-0266) — cited, not measured by this model, which has no compute meter. The point of this PoC is the other half of the story: the cheaper program's semantics, pinned down as theorems.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Theorems — status in Lean (Poc/PToken.lean, 48 total)</h2>
+    <p class="thm"><span class="name">transfer_mints</span> · <span class="name">transfer_sumMint</span><span class="tag proved">PROVED</span> — a transfer never touches the mint table, and it preserves the sum of all account balances of every mint (debit and credit are the same amount of the same mint; a self-transfer nets to zero). (a)</p>
+    <p class="thm"><span class="name">mintTo_supply</span><span class="tag proved">PROVED</span> — a successful mintTo increases supply by exactly the amount. Together with the per-instruction preservation lemmas <span class="name">approve_mints</span> · <span class="name">revoke_mints</span> · <span class="name">freeze_mints</span> · <span class="name">thaw_mints</span> · <span class="name">close_mints</span> (mint table untouched) and <span class="name">setMintAuthority_supply</span> (authority change only), mintTo is the only balance instruction that changes supply. (b)</p>
+    <p class="thm"><span class="name">burn_supply</span><span class="tag proved">PROVED</span> — a successful burn decreases supply by exactly the amount (and supply-after + amount = supply-before when amount ≤ supply). (c)</p>
+    <p class="thm"><span class="name">transfer_unauthorized</span> · <span class="name">transfer_delegate_overspend</span> · <span class="name">transfer_delegate_allowance</span> · <span class="name">transfer_delegate_cleared</span> · <span class="name">transfer_amounts</span><span class="tag proved">PROVED</span> — a signer who is neither owner nor delegate can never transfer; a delegate can never overspend its allowance; a successful delegate transfer decreases the allowance by exactly the amount, and clears the delegate when the allowance is spent exactly; a successful transfer lands the exact debit and credit. (d)</p>
+    <p class="thm"><span class="name">transfer_frozen_src</span> · <span class="name">transfer_frozen_dst</span> · <span class="name">mintTo_frozen</span> · <span class="name">burn_frozen</span> · <span class="name">freeze_unauthorized</span> · <span class="name">freeze_facts</span> · <span class="name">thaw_facts</span><span class="tag proved">PROVED</span> — frozen accounts cannot send, receive, be minted to, or burn; freezing by anyone but the mint's freeze authority always fails; successful freeze/thaw set the flag. (e)</p>
+    <p class="thm"><span class="name">transferChecked_decimals</span> · <span class="name">mintToChecked_decimals</span><span class="tag proved">PROVED</span> — the checked variants always fail on a decimals mismatch. (f)</p>
+    <p class="thm"><span class="name">close_nonzero</span> · <span class="name">close_unauthorized</span> · <span class="name">close_facts</span><span class="tag proved">PROVED</span> — closing a nonzero-balance account always fails; closing signed by anyone but the owner and the close authority always fails; a successful close pays the account's lamports to the destination wallet, exactly. (g)</p>
+    <p class="thm"><span class="name">batch_nil</span> · <span class="name">batch_cons_success</span> · <span class="name">batch_fail_first</span> · <span class="name">batch_fail_rest</span><span class="tag proved">PROVED</span> — the empty batch is the identity; a batch whose head succeeds is sequential composition; if the first sub-instruction fails — or the tail batch fails from the intermediate state, at any depth — the whole batch returns none: atomicity. (h)</p>
+    <p class="thm"><span class="name">mintTo_no_authority</span> · <span class="name">mintTo_unauthorized</span> · <span class="name">renounce_mintTo</span><span class="tag proved">PROVED</span> — with the mint authority gone (or a wrong signer), mintTo always fails; and after setMintAuthority renounces the mint authority to none, mintTo fails on the resulting state for every signer, destination, and amount — renunciation is forever. (i)</p>
+    <p class="thm"><span class="name">withdrawExcessAccount_facts</span> · <span class="name">unwrapLamports_facts</span> · <span class="name">unwrapLamports_not_native</span><span class="tag proved">PROVED</span> — a successful excess withdrawal leaves exactly the rent-exempt reserve and credits exactly the excess; a successful unwrap drops amount, supply, and account lamports by exactly the amount and credits the owner's wallet with exactly the amount; unwrapping a non-native token always fails.</p>
+    <p class="thm"><span class="name">approve_delegate</span> · <span class="name">revoke_delegate</span><span class="tag proved">PROVED</span> — a successful approve sets exactly the given delegate and allowance; a successful revoke clears it.</p>
+    <p class="thm">Helper lemmas<span class="tag proved">PROVED</span> — <span class="name">findMint_id</span> · <span class="name">findAccount_id</span> · <span class="name">findMint_updateMint</span> · <span class="name">findAccount_updateAccount</span> · <span class="name">findMint_updateMint_of</span> · <span class="name">findAccount_updateAccount_of</span> · <span class="name">findAccount_updateAccount_ne</span> · <span class="name">walletOf_creditWallet</span> · <span class="name">sumMint_updateAccount</span> — the list-ledger workhorses the instruction theorems rest on.</p>
+    <p class="thm">Anza's deployed Rust/Pinocchio binary · sBPF refinement<span class="tag notmodeled">NOT MODELED</span> — the theorems specify the semantics; they do not yet say anything about the compiled program. The lean-svm certified-compiler bridge is the path from here to there.</p>
+    <p class="thm">Token-2022 extensions · multisig signer sets · signature cryptography<span class="tag notmodeled">NOT MODELED</span> — core instruction set only; authorization is the single-key abstraction (one signer key, equality-checked), as in the other PoCs.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Lean demo transcript (poc-ptoken, 54/54 checks)</h2>
+    <p class="note" style="margin-top:0">The binary's scenario: mint 1 (decimals 6) and a native mint 2 (decimals 9); accounts for Alice, Bob, Carol, and Alice's wrapped-SOL account. Minting, plain and checked transfers, a delegate allowance spent down to its exact clearing, freeze/thaw gating, a burn, a two-instruction batch and an atomically-aborting one, a self-transfer, the excess-lamports withdrawal, an unwrap, authority renunciation, and a lamport-paying close — with the failure case of every rule exercised. Every check evaluates the model.</p>
+    <div id="log">p-token (SIMD-0266) — Lean model of the Pinocchio token program
+program id TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA (same as SPL Token)
+setup: mint 1 (dec 6) + native mint 2 (dec 9); accounts 101 Alice, 102 Bob, 103 Carol, 201 Alice/native
+minted 1000 of mint 1 to Alice; 5000 native to Alice
+delegate Dave spent 150 then the last 50 of his 200 allowance
+account 102 frozen by the freeze authority, then thawed
+batch of two transfers landed; a batch with an overspend aborted whole
+account 101 withdrew its excess lamports down to the rent reserve
+unwrapped 2000 native tokens back to lamports
+mint and freeze authorities renounced — mintTo and freeze are impossible now
+Carol closed her empty account 103 and took its lamports
+PASS setup: mint 1 initialized, supply 0
+PASS mintTo: mint 1 supply is 1000
+PASS mintTo: Alice's account 101 holds 1000
+PASS mintTo: native mint 2 supply is 5000
+PASS transfer: Alice 700 after sending 300
+PASS transfer: Bob 300 after receiving 300
+PASS transferChecked: decimals 5 rejected for mint 1
+PASS transferChecked: decimals 6 lands — Alice 600
+PASS transferChecked: Bob 400
+PASS approve: delegate is Dave with allowance 200
+PASS delegate spend: Alice 450 after Dave spends 150
+PASS delegate spend: allowance down to exactly 50
+PASS delegate spend of the last 50: Alice 400
+PASS delegate cleared at zero (SPL rule)
+PASS cleared delegate cannot spend any more
+PASS stranger Carol cannot transfer Alice's tokens
+PASS transfer above the balance rejected
+PASS approve again: delegate Dave with allowance 75
+PASS revoke by non-owner Bob rejected
+PASS revoke by owner clears the delegate
+PASS freeze by non-freeze-authority Alice rejected
+PASS freeze by freeze authority: account 102 frozen
+PASS transfer to a frozen account rejected
+PASS transfer from a frozen account rejected
+PASS mintTo to a frozen account rejected
+PASS thaw: account 102 unfrozen
+PASS post-thaw transfer: Bob 550
+PASS post-thaw transfer: Alice 450
+PASS burn: Bob 450 after burning 100
+PASS burn: mint 1 supply down to exactly 900
+PASS burn from a frozen account rejected
+PASS mintTo by non-authority Alice rejected
+PASS mintToChecked: decimals 9 rejected for mint 1
+PASS batch: both transfers land — Alice 420
+PASS batch: Bob 480 after the batch
+PASS batch: an overspending middle instruction aborts the whole batch
+PASS batch: the empty batch is the identity
+PASS self-transfer nets to zero — Alice still 420
+PASS withdrawExcessLamports: account 101 keeps only its 890 rent reserve
+PASS withdrawExcessLamports: Alice's wallet gains the 9110 excess
+PASS withdrawExcessLamports by non-owner Alice on Bob's account rejected
+PASS unwrapLamports: wrapped balance down to 3000
+PASS unwrapLamports: account 201 lamports 5030 (reserve kept)
+PASS unwrapLamports: native supply down to 3000
+PASS unwrapLamports: Alice's wallet gains 2000 (11110 total)
+PASS unwrapLamports on a non-native mint rejected
+PASS setAuthority by non-authority Alice rejected
+PASS renounced mint authority: mintTo impossible forever
+PASS renounced freeze authority: freeze impossible
+PASS closeAccount with a nonzero balance rejected
+PASS closeAccount by non-owner Alice rejected
+PASS closeAccount: Carol's account 103 is removed
+PASS closeAccount: Carol's wallet paid the account's 2000 lamports
+PASS final: mint 1 supply is 900 (1000 minted, 100 burned)
+SUMMARY: 54/54 checks passed
+RESULT: PASS</div>
+  </div>
+
+  <footer class="note">
+    Run the real thing: <span class="num">lake build poc-ptoken</span>, then
+    <span class="num">./.lake/build/bin/poc-ptoken</span> — 54/54 checks, exit 0.
+    Grounding: p-token is Anza's Pinocchio rewrite of SPL Token (SIMD-0266), live at the
+    SPL Token program id; facts and CU reference points from solana.com/upgrades/p-token,
+    SIMD-0266, and Chainstack's p-token docs (verified 2026-12-01). The Lean model proves
+    the semantics; Pinocchio remains the implementation, untouched.
+  </footer>
+</div>
+</body>
+</html>

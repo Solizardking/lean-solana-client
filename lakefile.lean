@@ -39,3 +39,7 @@ lean_exe «poc-swap» where
 lean_exe «poc-rwa» where
   root := `Poc.RwaExe
   supportInterpreter := true
+
+lean_exe «poc-ptoken» where
+  root := `Poc.PTokenExe
+  supportInterpreter := true
