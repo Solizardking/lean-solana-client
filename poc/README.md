@@ -23,9 +23,12 @@ lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap poc-darkpool poc-atte
 ./.lake/build/bin/poc-ptoken
 ```
 
-Verified 2026-11-29 on this machine: full `lake build` green, all six
-binaries exit 0, check counts **14/14, 14/14, 14/14, 14/14, 9/9,
-22/22** (dark pool last), and zero `sorry` anywhere under `Poc/`.
+Verified 2026-12-01 on this machine: full `lake build` green, all
+nine binaries exit 0, check counts **14/14, 14/14, 14/14, 14/14,
+9/9, 22/22, 20/20, 23/23, 54/54** (in the order below), zero
+`sorry` anywhere under `Poc/`, and
+`proofs/DarkPoolInvariants.lean` kernel-checks clean against
+`Poc/DarkPool.lean`.
 
 ## 1. Perps paper desk — `Poc/Perps.lean`
 
