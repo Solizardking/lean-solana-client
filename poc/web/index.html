@@ -90,6 +90,22 @@
       shallow pool — with exact-out inversion and slippage/deadline guards
       that visibly reject.</p>
     </a>
+    <a class="card" href="darkpool.html">
+      <h2>Dark pool <span class="tag">theorems proven</span></h2>
+      <p>Commit → match → settle: orders hidden as SHA-256 commitments,
+      price-time priority matching, and a 16-check settlement gate that only
+      settles when the reveals open the commitments. Conservation and
+      no-skip matching are proven in <code>Poc/DarkPool.lean</code> — the
+      page replays the Lean demo and lets you poke the gate.</p>
+    </a>
+    <a class="card" href="attestations.html">
+      <h2>Attestations <span class="tag">theorems proven</span></h2>
+      <p>The Solana Attestation Service (credentials, schemas, attestations)
+      rewritten for dark DeFi: commitment-only on-chain records with no
+      plaintext data field, selective disclosure of a single field, and
+      one-show nullifier presentation to a dark gate. Double-presentation
+      impossibility is proven in <code>Poc/Attestations.lean</code>.</p>
+    </a>
     <a class="card" href="rwa.html">
       <h2>RWA &amp; tokenized equities <span class="tag">theorems proven</span></h2>
       <p>Sunrise-issued tokenized equities (Backpack Securities): the on-chain
@@ -109,7 +125,7 @@
 
   <footer>
     Run the real thing:
-    <code>lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap poc-rwa</code>,
+    <code>lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap poc-darkpool poc-attestations poc-rwa poc-ptoken</code>,
     then <code>./.lake/build/bin/poc-amm</code> and friends.
     See <code>../README.md</code> for what each PoC does and does not claim.
   </footer>

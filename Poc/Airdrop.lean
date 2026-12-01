@@ -338,7 +338,13 @@ def printProof (idx : Nat) : IO Unit := do
     IO.println s!"root: {toHex root}"
     IO.println s!"verifies: {verifyProof (leafHash r) proof root}"
 
-def main (args : List String) : IO Unit := do
+/-- Demo + test driver. Lives under the `Poc.Airdrop` name (not as
+    the root `main`) so modules importing `Poc.Airdrop` — e.g.
+    `Poc.DarkPool`, which reuses this file's SHA-256 — never
+    collide with its root `main`; the `poc-airdrop` exe root is
+    the thin wrapper `Poc.AirdropExe` (same pattern as
+    `Poc.AmmExe`). -/
+def Poc.Airdrop.demoMain (args : List String) : IO Unit := do
   match args with
   | ["root"] => printRoot
   | ["prove", s] =>

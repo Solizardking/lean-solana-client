@@ -1,0 +1,143 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solana OS Attestations PoC — SAS, rewritten for dark DeFi</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #0b0b14; color: #e8e8f0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 20px 16px 48px; }
+  nav { margin-bottom: 14px; }
+  nav a { color: #9a9ab0; text-decoration: none; font-size: 14px; }
+  nav a:hover { color: #14F195; }
+  h1 {
+    font-size: 26px; margin: 4px 0 6px;
+    background: linear-gradient(90deg,#9945FF,#14F195);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sub { color: #9a9ab0; margin: 0 0 16px; font-size: 14px; }
+  .panel {
+    background: #14141f; border: 1px solid #26263a; border-radius: 10px;
+    padding: 16px 18px; margin-bottom: 16px;
+  }
+  .panel h2 { font-size: 15px; margin: 0 0 10px; color: #e8e8f0; letter-spacing: .02em; }
+  .banner {
+    border: 1px solid #9945FF; border-radius: 10px; padding: 14px 18px;
+    background: #14141f; margin-bottom: 16px; font-size: 14px;
+  }
+  .banner strong { color: #14F195; }
+  .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #log {
+    font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; color: #c9c9da;
+    background: #0b0b14; border: 1px solid #26263a; border-radius: 8px;
+    padding: 10px 12px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  }
+  .thm { margin: 0 0 8px; font-size: 14px; }
+  .thm .name { font-family: ui-monospace, Menlo, monospace; color: #9945FF; font-weight: 600; }
+  .thm .tag { font-size: .68rem; vertical-align: middle; border-radius: 6px; padding: 2px 7px; margin-left: 8px; font-weight: 700; }
+  .tag.proved { background: #14F195; color: #0b0b14; }
+  .tag.assump { background: #9945FF; color: #fff; }
+  .tag.notmodeled { background: #26263a; color: #9a9ab0; }
+  .thm:last-child { margin-bottom: 0; }
+  .note { color: #9a9ab0; font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><a href="index.html">← all PoCs</a></nav>
+  <h1>Solana OS Attestations PoC</h1>
+  <p class="sub">The Solana Attestation Service (SAS) from <span class="num">solana.com/developers/docs/tools/attestations</span>, modeled in pure Lean 4 as <span class="num">Poc/Attestations.lean</span> — first faithfully, then updated for dark DeFi: commitment-only on-chain records, selective disclosure, and one-show nullifier presentation.</p>
+
+  <div class="banner">
+    <strong>Honesty banner.</strong> This page explains the Lean model in
+    <span class="num">Poc/Attestations.lean</span>. The <strong>Lean binary is the source of truth</strong>:
+    the properties below are proven <em>there</em> — in Lean, checked by <span class="num">lake build</span>,
+    with zero proof gaps and zero native-code evaluation shortcuts. This page is a static explainer;
+    it runs no model code. <strong>No ZK proofs are involved</strong> — selective disclosure
+    <em>reveals the one field</em>, by design. <strong>No signature cryptography is modeled</strong> —
+    signer authorization is the credential-membership rule, exactly as SAS states it. Hash-level
+    binding rests on <strong>SHA-256 collision resistance, an assumption</strong> (labelled below);
+    what is proven is that the commitment <em>encoding</em> is injective. Nothing here touches a
+    wallet or talks to any network.
+  </div>
+
+  <div class="panel">
+    <h2>Layer A — the SAS core (from the solana.com docs)</h2>
+    <p class="thm">SAS is "a public good program for associating offchain data with onchain accounts", built on three components:</p>
+    <p class="thm"><span class="name">Credential</span> — an attestation authority. Each credential has <em>authorized signers</em> who can create attestations under it. In the model: an id, an authority, and a signer list.</p>
+    <p class="thm"><span class="name">Schema</span> — a template under a credential defining the structure and validation rules: an ordered list of named, typed fields (<span class="num">natK / strK / boolK</span>) plus a version.</p>
+    <p class="thm"><span class="name">Attestation</span> — a verified claim about a subject account, optionally linked to a specific token account, issued by an authorized signer following a schema. <span class="num">issue</span> succeeds only for an authorized signer with schema-conforming data; <span class="num">verify</span> additionally checks revocation, expiry, and credential/schema linkage.</p>
+    <p class="note">The catch the docs state plainly: SAS keeps attestation data <em>on-chain</em> "for transparency and permanence". For dark DeFi that is the failure mode — a KYC tier or jurisdiction claim readable by everyone, forever, is a targeting list, not a credential. Layer B is the fix.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Layer B — the dark DeFi updates</h2>
+    <p class="thm"><span class="name">PrivateAttestation</span> — the on-chain record stores <strong>only</strong> a whole-record commitment <span class="num">sha256(recordPreimage)</span> (record fields + encoded data + salt), the <strong>per-field hashes</strong>, and public metadata (subject, schema/credential ids, signer, expiry, revocation). There is <strong>no plaintext data field — by construction</strong>.</p>
+    <p class="thm"><span class="name">verifyDisclosure</span> — selective disclosure: the holder reveals exactly one field, and anyone can check its hash against the stored per-field hash at that index. Revealing the tier does not reveal the jurisdiction.</p>
+    <p class="thm"><span class="name">present</span> — nullifier one-show presentation: presenting derives <span class="num">nullifier = sha256(encode(recordId, holderSecret))</span> and succeeds only if the record is valid (unrevoked, unexpired, authorized signer), the required disclosure verifies, and the nullifier is fresh. The gate state spends the nullifier — <strong>double-presentation is impossible, and that is a theorem</strong> (<span class="num">present_double</span>), not a comment.</p>
+    <p class="thm"><span class="name">darkGate</span> — the composed gate for a dark pool: accept only a presentation disclosing field 0 (the tier) at value ≥ 2 — the accredited/KYC tier — with a fresh nullifier consumed.</p>
+    <p class="thm">Expiry and revocation still bite at presentation time: an expired or revoked record cannot be presented, even with a correct disclosure and a fresh nullifier.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Theorems — status in Lean (Poc/Attestations.lean, 31 total)</h2>
+    <p class="thm"><span class="name">issue_signer_mem</span> · <span class="name">issue_conforms</span><span class="tag proved">PROVEN</span> — anything <span class="num">issue</span> returns was signed by an authorized signer and carries schema-conforming data.</p>
+    <p class="thm"><span class="name">issue_unauthorized</span> · <span class="name">issue_nonconforming</span><span class="tag proved">PROVEN</span> — an unauthorized signer, or non-conforming data, can never issue.</p>
+    <p class="thm"><span class="name">verify_sound</span> · <span class="name">verify_expired_false</span> · <span class="name">verify_revoked_false</span><span class="tag proved">PROVEN</span> — a public <span class="num">verify = true</span> means every checked fact holds; expired or revoked attestations never verify.</p>
+    <p class="thm"><span class="name">recordPreimage_inj</span> · <span class="name">encData_inj_of_length</span> · <span class="name">encVal_inj</span><span class="tag proved">PROVEN</span> — the commitment preimage encoding is injective: equal preimages fix every record field, the full data list, and the salt bytes.</p>
+    <p class="thm"><span class="name">issuePrivate_signer</span> · <span class="name">issuePrivate_fieldHashes</span> · <span class="name">issuePrivate_fieldHash_at</span><span class="tag proved">PROVEN</span> — private issuance has the same authorization gate, and the stored per-field hashes are exactly the hashes of the issued data, in order, at every index.</p>
+    <p class="thm"><span class="name">verifyDisclosure_sound</span> · <span class="name">verifyDisclosure_wrong</span><span class="tag proved">PROVEN</span> — a verified disclosure means the revealed value's hash byte-matches the stored hash at that index; a value whose hash differs cannot verify.</p>
+    <p class="thm"><span class="name">present_facts</span> · <span class="name">present_double</span> · <span class="name">present_expired</span> · <span class="name">present_revoked</span><span class="tag proved">PROVEN</span> — a successful presentation means a valid record, a sound disclosure, and a fresh nullifier; presenting again against the resulting state always fails; expired or revoked records cannot be presented.</p>
+    <p class="thm"><span class="name">darkGate_facts</span><span class="tag proved">PROVEN</span> — if the dark gate accepts, there is a valid private attestation behind it whose disclosed tier is ≥ 2 (its hash is the stored hash at field 0) and a fresh nullifier was consumed.</p>
+    <p class="thm">Distinct data ⇒ distinct commitments<span class="tag assump">ASSUMPTION</span> — follows from <span class="num">recordPreimage_inj</span> plus SHA-256 collision resistance, which is assumed, not proven (the same assumption every hash-commitment scheme makes).</p>
+    <p class="thm">ZK proofs · ed25519 verification · TEE attestation<span class="tag notmodeled">NOT MODELED</span> — disclosure reveals the one field (that is the design); signer authorization is credential membership, with signature crypto out of scope; a ZK or TEE verifier would slot in where <span class="num">verifyDisclosure</span> sits, and the gate composition above it would not change.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Lean demo transcript (poc-attestations, 20/20 checks)</h2>
+    <p class="note" style="margin-top:0">The binary's scenario: a dark-pool access schema (tier, jurisdiction, epoch), data (tier 3, jurisdiction 840, epoch 12) issued by authorized signer 7. The private record's on-chain footprint is exactly the hashes below.</p>
+    <div id="log">commitment:  77ec0a43baac3375d25108e9c39519842acbdf4c85d074137f7c280949a18d91
+fieldHashes: [20a63514f83dec263f520fc6444731f7ff049af9db76456c05503e3f8fd1e117,
+              432438d95346d92e86b891cacb2af819340d41b17dc35c956a888e9f0ef01da5,
+              1382e9efc8faa4d632d5c4ab090421d8d6847d06bdd4bdc9e7a495e8a4eee6d9]
+nullifier (holder secret 42): 802988948f05cfdc8681e2355d6c0655a58b234285134ba03a6f13ba79e2b26a
+
+PASS SAS: authorized signer issues a public attestation
+PASS SAS: the public attestation verifies at t=100
+PASS SAS: unauthorized signer 9 cannot issue
+PASS SAS: non-conforming data (wrong kind, wrong count) cannot issue
+PASS SAS: expired attestation does not verify (t=2000)
+PASS SAS: revoked attestation does not verify
+PASS dark: authorized signer issues a private attestation
+PASS dark: the private record stores 3 field hashes, one per field
+PASS dark: stored hash at field 0 is the hash of tier = 3
+PASS dark: selective disclosure of jurisdiction (field 1) verifies
+PASS dark: wrong disclosure value (tier = 1) fails
+PASS dark: disclosure at an out-of-range field fails
+PASS dark: presentation with a fresh nullifier is accepted
+PASS dark: double-presentation is rejected (nullifier spent)
+PASS dark: darkGate accepts a tier-3 disclosure
+PASS dark: darkGate rejects a tier-1 disclosure
+PASS dark: expired record cannot be presented (t=2000)
+PASS dark: revoked record cannot be presented
+PASS dark: unauthorized signer 9 cannot issue privately
+PASS dark: commitment binds the data — tier 2 hashes to a different commitment
+SUMMARY: 20/20 checks passed
+RESULT: PASS</div>
+  </div>
+
+  <footer class="note">
+    Run the real thing: <span class="num">lake exe poc-attestations</span> — 20/20 checks, exit 0.
+    Spec source: <span class="num">solana.com/developers/docs/tools/attestations</span> (Solana
+    Attestation Service: credentials, schemas, attestations). The dark DeFi layer — commitment-only
+    records, selective disclosure, nullifier one-show presentation — is this PoC's update, modeled
+    in the same file.
+  </footer>
+</div>
+</body>
+</html>

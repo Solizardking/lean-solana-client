@@ -25,7 +25,7 @@ lean_exe «poc-x402» where
   supportInterpreter := true
 
 lean_exe «poc-airdrop» where
-  root := `Poc.Airdrop
+  root := `Poc.AirdropExe
   supportInterpreter := true
 
 lean_exe «poc-amm» where
@@ -42,4 +42,12 @@ lean_exe «poc-rwa» where
 
 lean_exe «poc-ptoken» where
   root := `Poc.PTokenExe
+  supportInterpreter := true
+
+lean_exe «poc-darkpool» where
+  root := `Poc.DarkPoolExe
+  supportInterpreter := true
+
+lean_exe «poc-attestations» where
+  root := `Poc.AttestationsExe
   supportInterpreter := true

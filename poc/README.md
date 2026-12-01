@@ -1,6 +1,6 @@
-# PoC apps — five Solana proof-of-concepts in pure Lean
+# PoC apps — nine Solana proof-of-concepts in pure Lean
 
-Branch `poc-apps`. Five small applications written in standard Lean 4
+Branch `poc-apps`. Nine small applications written in standard Lean 4
 against this repo's own stack and conventions (PASS/FAIL check lines,
 honest numbers, limitations stated up front). The Python PoCs that used
 to live in `~/workspace/poc-apps/` were the behavior spec for two of
@@ -11,17 +11,21 @@ Build and run:
 ```bash
 export PATH="$HOME/.elan/bin:$PATH"
 lake build            # also still builds lsc itself — nothing else broke
-lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap
+lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap poc-darkpool poc-attestations poc-rwa poc-ptoken
 ./.lake/build/bin/poc-perps demo
 ./.lake/build/bin/poc-x402 demo
 ./.lake/build/bin/poc-airdrop test
 ./.lake/build/bin/poc-amm
 ./.lake/build/bin/poc-swap
+./.lake/build/bin/poc-darkpool
+./.lake/build/bin/poc-attestations
+./.lake/build/bin/poc-rwa
+./.lake/build/bin/poc-ptoken
 ```
 
-Verified 2026-11-29 on this machine: full `lake build` green, all five
-binaries exit 0, check counts **14/14, 14/14, 14/14, 14/14, 9/9**, and
-zero `sorry` anywhere under `Poc/`.
+Verified 2026-11-29 on this machine: full `lake build` green, all six
+binaries exit 0, check counts **14/14, 14/14, 14/14, 14/14, 9/9,
+22/22** (dark pool last), and zero `sorry` anywhere under `Poc/`.
 
 ## 1. Perps paper desk — `Poc/Perps.lean`
 
@@ -144,7 +148,85 @@ Quotes and guards only, built on `Poc.Amm`'s fixed API. Three tokens
   and signed/submitted by the usual gated path — none of that happens
   here. Pool snapshots are static; no MEV/sandwich modeling.
 
-## 6. RWA & tokenized equities — `Poc/Rwa.lean`
+## 6. Dark pool — `Poc/DarkPool.lean`
+
+A model of the Dark Pool design in
+`github.com/Solizardking/Dark-Pool-main` (added on branch
+`poc-darkpool`): orders are committed as hashes so the ledger never
+sees trade details, matching happens off-chain with price-time
+priority, and settlement is gated by a check that the reveals open
+the commitments. The design's TEE component (clawd-tee) is the
+matcher environment boundary; here it is modeled only as state
+separation — commitments and reveals live in different state
+components — and no attestation is claimed.
+
+- Commitments are `sha256(fixed-width field encoding ‖ salt)`, using
+  this repo's own portable SHA-256 (from `Poc/Airdrop.lean`) standing
+  in for the design's Poseidon — a labeled substitution. The encoding
+  is fixed-width and **proved injective** (`preimage_inj`): a reveal
+  that opens a commitment fixes id, user, side, both amounts, and
+  expiry. That distinct terms hash distinctly then rests on SHA-256
+  collision resistance — an assumption, stated not proved.
+- Matching follows the design's Warlock engine: price-time priority
+  (one cross-multiplied rate key for both sides, ties by arrival
+  sequence), partial fills, execution at the maker's rate (the
+  engine averages the two limit prices; the model uses the maker
+  rate so the settlement inequalities stay exact — a labeled
+  divergence). `sortCands_perm` / `sortCands_sorted`: the candidate
+  list is the book, sorted by the priority key. `matchList_no_skip`:
+  after a pass, no still-active opposite-side order left in the book
+  crosses a still-active incoming order.
+- Settlement is a 16-check gate (`verifyFill`) playing the
+  verifier's role at model level: both reveals open both
+  commitments, sides, expiry, liveness, fill bounds against both
+  committed quantities, and both proportional slippage inequalities
+  (the design's settlement-circuit checks, as exact Nat
+  cross-products). **Proven, zero `sorry`:** `settle_conservation`
+  (no base or quote created or destroyed across a settlement,
+  escrow accounting and close-out refunds included),
+  `settle_opens`, `verifyFill_facts`, `matchList_fills_bounded`,
+  `commitOrder_conservation`, `cancelOrder_conservation`,
+  `submitOrder_conservation`; end-to-end corollaries in
+  `proofs/DarkPoolInvariants.lean`. Demo: 22/22 checks, including a
+  750-pair matching sweep and a 750-pair settlement sweep.
+- Boundary, stated plainly: **no ZK circuit is reproduced.** The
+  Lean theorems verify the matching and settlement *rules* at model
+  level; nothing here generates or verifies a Groth16 proof, runs
+  on-chain, or attests a TEE. (The original program itself gates
+  settlement on the engine authority rather than verifying pairings
+  on-chain; the model's gate checks the openings, which is stricter,
+  and is the point of the exercise.)
+- One refactor rides along: `Poc.Airdrop`'s root `main` became
+  `Poc.Airdrop.demoMain` behind a thin `Poc.AirdropExe` root (the
+  `Poc.AmmExe` pattern), so `Poc.DarkPool` can import its SHA-256.
+  `poc-airdrop` output is byte-identical before/after.
+
+## 7. Attestations — `Poc/Attestations.lean`
+
+The Solana Attestation Service (SAS) rewritten in Lean, updated for
+dark DeFi. Layer A is vanilla SAS: credentials with authorized
+signers, schemas with typed fields, attestations with subject /
+optional token account / expiry / revocation; `issue` is gated on
+signer membership + schema conformance, and `verify` is proven
+sound. Layer B is the dark-DeFi update: a `PrivateAttestation`
+on-chain record stores ONLY a SHA-256 commitment + per-field
+hashes (no plaintext field, by construction), with selective
+disclosure (`verifyDisclosure`), nullifier one-show presentations
+(`present` — a second presentation is rejected), and a dark-pool
+gate (`darkGate`, disclosed tier ≥ 2).
+
+Verified 2026-11-30: `lake build poc-attestations` green, demo
+**20/20 checks PASS**, and **31 theorems, zero `sorry` / zero
+`native_decide`** in `Poc/Attestations.lean` (924 lines).
+
+- Honest boundaries: disclosure soundness is stated in `bytesEq`
+  (hex) form — the repo's own convention; hash-level binding rests
+  on SHA-256 collision resistance, labelled ASSUMPTION. No ZK
+  (disclosure reveals the one field — selective disclosure by
+  design), no ed25519 (signer authorization = credential
+  membership); a TEE/ZK verifier slots in at `verifyDisclosure`.
+
+## 8. RWA & tokenized equities — `Poc/Rwa.lean`
 
 Branch `poc-rwa-equities`. Sunrise-issued tokenized equities on
 Solana — real-world-asset tokens issued by **Backpack Securities**,
@@ -199,10 +281,40 @@ symbols).
   title, dividends, or voting; pubkeys are `Nat` ids per repo
   convention; no on-chain run, nothing signed or submitted.
 
+## 9. p-token — `Poc/PToken.lean`
+
+Anza's p-token (SIMD-0266) — the Pinocchio rewrite of SPL Token,
+live on mainnet at the SAME program id
+(`TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA`) — modeled as a
+Lean state machine over Mint/Account records plus a wallet lamport
+ledger: the full core SPL Token instruction set (initializeMint /
+initializeAccount, transfer, transferChecked, mintTo (+Checked),
+burn, approve, revoke, setMintAuthority / setAccountAuthority,
+freeze / thaw, closeAccount) plus p-token's three NEW instructions
+— `batch` (sub-instructions in one instruction, all-or-nothing,
+no nesting by construction), `withdrawExcessLamports`, and
+`unwrapLamports`.
+
+Verified 2026-12-01: full `lake build` green, demo **54/54 checks
+PASS**, and **48 theorems, zero `sorry` / `admit` /
+`native_decide`** in `Poc/PToken.lean` (1,873 lines) — transfer
+supply/balance conservation, mintTo the only supply increaser and
+authority-gated, burn the only decreaser, delegate allowance
+spent-and-cleared exactly, frozen-account rejection, batch
+atomicity, and renounced mint authority ⇒ mintTo always fails.
+
+- Honest boundaries: this is a kernel-checked SPECIFICATION of
+  p-token's semantics — Pinocchio is untouched, this is NOT a
+  deployable ELF and NOT a proof about Anza's deployed binary.
+  Token-2022 extensions are out of scope; multisig is abstracted
+  to a single equality-checked signer (no ed25519); the published
+  CU figures (e.g. transfer 76 vs 4,645 for legacy SPL Token) are
+  Anza's numbers, cited only.
+
 ## Front ends — `poc/web/`
 
 Each PoC has a small static front end in [`web/`](web/): one self-contained
-HTML page per app plus an [`index.html`](web/index.html) linking all five.
+HTML page per app plus an [`index.html`](web/index.html) linking all nine.
 No build step, no frameworks, no CDN — open `poc/web/index.html` in any
 browser (double-click / `file://` works), or serve the folder with any
 static server, e.g. `python3 -m http.server -d poc/web`.
@@ -240,10 +352,21 @@ static server, e.g. `python3 -m http.server -d poc/web`.
   (two-hop 828 beats direct 499 against the shallow pool; the deep pool
   flips the pick), exact-out inversion (500 C needs 561 A), and the
   slippage/deadline/zero-amount guards with their rejection strings.
-- `rwa.html` — static explainer for `Poc/Rwa.lean` (no JS model):
-  the three layers, the 16 theorems with PROVED tags, the five-asset
-  registry table with real mints, and the binary's real 23/23 demo
-  transcript.
+- `attestations.html` — SAS concepts and the dark-DeFi updates, the
+  theorem table with PROVEN / ASSUMPTION / NOT MODELED tags, and the
+  real demo transcript.
+- `rwa.html` — the three-layer model (issuer fingerprint, backing
+  law, quote gate) with the registry of five real assets and the
+  real demo transcript.
+- `ptoken.html` — the instruction set and theorem list with the
+  real 54/54 demo transcript.
+- `darkpool.html` — commit → match → settle replay of the Lean demo
+  with the model's real semantics in JS (SHA-256 commitments via
+  SubtleCrypto, maker-rate fills, the 16-check settlement gate):
+  the same five orders, the same fills (100/5000, 40/2000, 10/520),
+  refunds, and totals, plus the dust-pair rejection cases and the
+  proved-invariant list with its proved/assumption/not-modeled
+  labels.
 
 Honesty, same as the Lean side: these pages are interactive front ends
 for the Lean models. The Lean binaries remain the source of truth; each
@@ -253,7 +376,8 @@ anything; only `perps.html` talks to a network at all, and only for
 read-only public market data (see its bullet above). The JS cores were checked in node against the Lean
 test vectors — perps 25/25, x402 payload/header byte-exact, airdrop
 23/23 (root + both proof vectors), AMM 44/44 (full demo sequence), swap
-15/15 — all matching.
+15/15, dark pool 17/17 (commitment hash + full demo + all five gate
+rejections) — all matching.
 
 ## What's next, if these grow up
 
@@ -263,3 +387,6 @@ test vectors — perps 25/25, x402 payload/header byte-exact, airdrop
 - Airdrop: a Light RPC client is the whole missing piece — big.
 - AMM/Swaps: multi-pool routing and an unsigned-tx builder against
   `prog/solana/tx.lean`.
+- Dark pool: a Poseidon implementation (to retire the SHA-256
+  substitution), and an Aristotle trial on the packaged hardest
+  theorems (`aristotle/darkpool/`).
