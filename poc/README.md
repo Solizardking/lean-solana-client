@@ -144,6 +144,61 @@ Quotes and guards only, built on `Poc.Amm`'s fixed API. Three tokens
   and signed/submitted by the usual gated path — none of that happens
   here. Pool snapshots are static; no MEV/sandwich modeling.
 
+## 6. RWA & tokenized equities — `Poc/Rwa.lean`
+
+Branch `poc-rwa-equities`. Sunrise-issued tokenized equities on
+Solana — real-world-asset tokens issued by **Backpack Securities**,
+distributed via **Sunrise** — modeled in three layers, following
+the grounding in the fleet's Sunrise monitor
+(`~/workspace/sun-dashboard/`, universe verified on-chain
+2026-11-24):
+
+- **Layer A — the issuer fingerprint.** A mint is Sunrise-issued
+  iff it is a Token-2022 mint whose freeze authority, metadata
+  update authority, permanent delegate, metadata pointer, pausable
+  and confidential-transfer authorities are ALL the Sunrise issuer
+  wallet `2cVYpagTt7ZGc3mmTXBa7fAznUtx5DUu6aCq8uVDaf4a` AND whose
+  on-chain tokenMetadata name reads
+  `"<Name> - Backpack Securities"` (93 mints verified 2026-11-24).
+  xStocks mints fail the fingerprint and are excluded — proven:
+  a freeze-authority mismatch or a non-Token-2022 mint can never
+  be issued.
+- **Layer B — backing and lifecycle.** 1 token = 1 underlying
+  share claim; `custody`/`supply` in micro-units; the law is
+  `Backed : supply ≤ custody`. `depositCustody`, `mintTokens`
+  (never beyond custody, never while paused), `redeem` (custody
+  and supply drop together — the headroom invariant is a theorem),
+  `split` (same factor both sides), plus the holder-side
+  `transferOk` gate (unpaused, unfrozen, within balance).
+- **Layer C — deviation + quote gate.** Backpack Exchange public
+  read-only market data is the second price leg (perp symbol
+  `"<TICKER>.US_USDC_PERP"`); `deviationBps` / `flagged` measure
+  the spot-vs-mark gap, and `acceptQuote` composes all three
+  layers: fingerprint ∧ unpaused ∧ backed ∧ not flagged.
+  `acceptQuote_facts` states exactly what acceptance guarantees.
+
+```bash
+lake build poc-rwa
+./.lake/build/bin/poc-rwa
+```
+
+Verified 2026-12-01 on this machine: `lake build poc-rwa` green,
+full `lake build` green, demo **23/23 checks PASS, exit 0**, and
+**16 theorems, zero `sorry` / `admit` / `native_decide`** in
+`Poc/Rwa.lean` (576 lines). Registry demo data carries five real
+assets (AAPL, NVDA, TSLA, SPY, QQQ — real mints, real perp
+symbols).
+
+- Honest boundaries, stated in the module header: custody is
+  modeled, not read from any custodian; no live prices (the demo
+  uses labeled SAMPLE prices); **no Sunrise API execution** — the
+  developer API (launched 2026-11-16, docs.sunrise.xyz) adapter
+  posture is "awaiting key", base URL unverified, no key bound;
+  no Backpack authenticated trading (read-only market data only);
+  a tokenized equity here is a claim model — nothing about legal
+  title, dividends, or voting; pubkeys are `Nat` ids per repo
+  convention; no on-chain run, nothing signed or submitted.
+
 ## Front ends — `poc/web/`
 
 Each PoC has a small static front end in [`web/`](web/): one self-contained
@@ -185,6 +240,10 @@ static server, e.g. `python3 -m http.server -d poc/web`.
   (two-hop 828 beats direct 499 against the shallow pool; the deep pool
   flips the pick), exact-out inversion (500 C needs 561 A), and the
   slippage/deadline/zero-amount guards with their rejection strings.
+- `rwa.html` — static explainer for `Poc/Rwa.lean` (no JS model):
+  the three layers, the 16 theorems with PROVED tags, the five-asset
+  registry table with real mints, and the binary's real 23/23 demo
+  transcript.
 
 Honesty, same as the Lean side: these pages are interactive front ends
 for the Lean models. The Lean binaries remain the source of truth; each

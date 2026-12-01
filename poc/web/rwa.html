@@ -1,0 +1,177 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solana OS RWA &amp; Tokenized Equities PoC — Sunrise × Backpack, proved</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #0b0b14; color: #e8e8f0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 20px 16px 48px; }
+  nav { margin-bottom: 14px; }
+  nav a { color: #9a9ab0; text-decoration: none; font-size: 14px; }
+  nav a:hover { color: #14F195; }
+  h1 {
+    font-size: 26px; margin: 4px 0 6px;
+    background: linear-gradient(90deg,#9945FF,#14F195);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sub { color: #9a9ab0; margin: 0 0 16px; font-size: 14px; }
+  .panel {
+    background: #14141f; border: 1px solid #26263a; border-radius: 10px;
+    padding: 16px 18px; margin-bottom: 16px;
+  }
+  .panel h2 { font-size: 15px; margin: 0 0 10px; color: #e8e8f0; letter-spacing: .02em; }
+  .banner {
+    border: 1px solid #9945FF; border-radius: 10px; padding: 14px 18px;
+    background: #14141f; margin-bottom: 16px; font-size: 14px;
+  }
+  .banner strong { color: #14F195; }
+  .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  #log {
+    font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; color: #c9c9da;
+    background: #0b0b14; border: 1px solid #26263a; border-radius: 8px;
+    padding: 10px 12px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  }
+  .thm { margin: 0 0 8px; font-size: 14px; }
+  .thm .name { font-family: ui-monospace, Menlo, monospace; color: #9945FF; font-weight: 600; }
+  .thm .tag { font-size: .68rem; vertical-align: middle; border-radius: 6px; padding: 2px 7px; margin-left: 8px; font-weight: 700; }
+  .tag.proved { background: #14F195; color: #0b0b14; }
+  .tag.assump { background: #9945FF; color: #fff; }
+  .tag.notmodeled { background: #26263a; color: #9a9ab0; }
+  .thm:last-child { margin-bottom: 0; }
+  .note { color: #9a9ab0; font-size: 13px; margin-top: 8px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 6px 8px; border-bottom: 1px solid #26263a; }
+  th { color: #9a9ab0; font-weight: 600; }
+  td.mono, th.mono { font-family: ui-monospace, Menlo, monospace; font-size: 12px; word-break: break-all; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><a href="index.html">← all PoCs</a></nav>
+  <h1>Solana OS RWA &amp; Tokenized Equities PoC</h1>
+  <p class="sub">Sunrise-issued tokenized equities — issued by <strong>Backpack Securities</strong>, distributed via <strong>Sunrise</strong> — modeled in pure Lean 4 as <span class="num">Poc/Rwa.lean</span>: the on-chain issuer fingerprint, the backing law for tokenized share claims, and a Backpack cross-venue quote gate, with the safety claims as kernel-checked theorems.</p>
+
+  <div class="banner">
+    <strong>Honesty banner.</strong> This page explains the Lean model in
+    <span class="num">Poc/Rwa.lean</span>. The <strong>Lean binary is the source of truth</strong>:
+    the properties below are proven <em>there</em> — in Lean, checked by <span class="num">lake build</span>,
+    with zero proof gaps and zero native-code evaluation shortcuts. This page is a static explainer;
+    it runs no model code. <strong>Custody is modeled, not read</strong> from any custodian.
+    <strong>No live prices</strong> — every price in the demo is a labeled SAMPLE.
+    <strong>No live execution</strong>: the Sunrise developer API posture is "awaiting key"
+    (base URL unverified, no key bound), and Backpack is used read-only — no authenticated trading.
+    A tokenized equity here is a <strong>claim model</strong> — nothing about legal title, dividends,
+    or voting. Nothing here touches a wallet or talks to any network.
+  </div>
+
+  <div class="panel">
+    <h2>Layer A — the issuer fingerprint</h2>
+    <p class="thm">A mint is Sunrise-issued <strong>iff</strong> it is a Token-2022 mint whose freeze authority, metadata update authority, permanent delegate, metadata pointer, pausable and confidential-transfer authorities are <strong>all</strong> the Sunrise issuer wallet <span class="num">2cVYpagTt7ZGc3mmTXBa7fAznUtx5DUu6aCq8uVDaf4a</span> <strong>and</strong> whose on-chain tokenMetadata name reads <span class="num">"&lt;Name&gt; - Backpack Securities"</span>. 93 mints passed every check in the fleet's 2026-11-24 on-chain re-scan.</p>
+    <p class="thm"><span class="name">isSunriseIssued</span> — the fingerprint as an executable check over a <span class="num">MintRecord</span> (Token-2022 flag, the six authorities, the two names). <strong>xStocks mints fail this fingerprint and are excluded</strong> — a different issuer's tokenized equity is not a Sunrise asset, however similar the ticker looks.</p>
+    <p class="note">In the model, pubkeys are <span class="num">Nat</span> ids per this repo's convention (the gate uses a fixed <span class="num">issuerId</span>); the real wallet string is the one above.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Layer B — backing and lifecycle</h2>
+    <p class="thm">An <span class="name">Equity</span> is a tokenized share claim: <strong>1 token = 1 underlying share claim</strong>, with <span class="num">custody</span> (shares held) and <span class="num">supply</span> (tokens outstanding) in micro-units. The one law of the layer is <span class="name">Backed</span>: <span class="num">supply ≤ custody</span> — never more claim outstanding than shares held.</p>
+    <p class="thm"><span class="name">depositCustody</span> — underlying shares arrive; supply untouched. <span class="name">mintTokens</span> — issue claims against custody: never beyond it, never while paused. <span class="name">redeem</span> — burn claims and release shares: <strong>both sides drop together</strong>, so redemption can never change the backing headroom. <span class="name">split</span> — a stock split scales custody and supply by the same factor.</p>
+    <p class="thm"><span class="name">transferOk</span> — the holder-side gate: a transfer needs an unpaused equity, an unfrozen holding, and sufficient balance. The freeze authority in Layer A is what makes a frozen holding possible at all.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Layer C — Backpack cross-venue deviation + the quote gate</h2>
+    <p class="thm">Two venues price the same asset: Solana spot and the Backpack perp mark (Backpack Exchange, <span class="num">api.backpack.exchange</span>, public read-only market data; a Sunrise asset may have a perp symbol <span class="num">"&lt;TICKER&gt;.US_USDC_PERP"</span>). <span class="name">deviationBps</span> is the absolute gap in basis points between the two legs (prices in micro-USDC); <span class="name">flagged</span> marks a gap over threshold.</p>
+    <p class="thm"><span class="name">acceptQuote</span> — the composed gate a quote must pass before anyone acts on it: the mint passes the Sunrise fingerprint (Layer A), the equity is unpaused and backed (Layer B), and the cross-venue deviation is within threshold (Layer C). Acceptance is a gate, <strong>not an execution</strong> — nothing is ever executed off the back of it.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Theorems — status in Lean (Poc/Rwa.lean, 16 total)</h2>
+    <p class="thm"><span class="name">issued_facts</span> · <span class="name">issued_freeze</span><span class="tag proved">PROVED</span> — a mint passing the fingerprint is Token-2022, all six of its authorities are the issuer, and its metadata name carries the Backpack Securities suffix.</p>
+    <p class="thm"><span class="name">not_issued_of_freeze_mismatch</span> · <span class="name">not_issued_of_not_token2022</span><span class="tag proved">PROVED</span> — a freeze-authority mismatch, or a non-Token-2022 mint, can never be Sunrise-issued.</p>
+    <p class="thm"><span class="name">mint_preserves_backed</span> · <span class="name">mint_supply_le_custody</span><span class="tag proved">PROVED</span> — anything minting returns is backed: supply never exceeds custody.</p>
+    <p class="thm"><span class="name">redeem_preserves_backed</span> · <span class="name">redeem_headroom_invariant</span><span class="tag proved">PROVED</span> — redemption preserves backing, and the headroom <span class="num">custody − supply</span> is exactly unchanged by it.</p>
+    <p class="thm"><span class="name">deposit_preserves_backed</span> · <span class="name">split_preserves_backed</span><span class="tag proved">PROVED</span> — deposits and same-factor splits preserve the backing law.</p>
+    <p class="thm"><span class="name">mint_paused_none</span> · <span class="name">redeem_too_much_none</span><span class="tag proved">PROVED</span> — a paused equity cannot mint; redeeming more than the outstanding supply always fails.</p>
+    <p class="thm"><span class="name">deviationBps_self</span> · <span class="name">flagged_sound</span> · <span class="name">not_flagged_of_within</span><span class="tag proved">PROVED</span> — a price against itself deviates 0 bps; a flagged pair is really over threshold; a pair within threshold is never flagged.</p>
+    <p class="thm"><span class="name">acceptQuote_facts</span><span class="tag proved">PROVED</span> — an accepted quote means: Sunrise-issued mint, unpaused and backed equity, deviation not flagged.</p>
+    <p class="thm">Real custody holdings · live prices · legal title, dividends, voting<span class="tag notmodeled">NOT MODELED</span> — custody is an accounting number in the model, prices in the demo are labeled SAMPLEs, and the token is a claim model, not a legal instrument.</p>
+    <p class="thm">Sunrise API execution · Backpack authenticated trading<span class="tag notmodeled">NOT MODELED</span> — the Sunrise adapter posture is "awaiting key" (base URL unverified, no key bound); Backpack is read-only market data only.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Registry — the five demo assets (real mints, on-chain verified 2026-11-24)</h2>
+    <table>
+      <tr><th>Ticker</th><th>Name</th><th class="mono">Mint</th><th class="mono">Backpack perp</th></tr>
+      <tr><td>AAPL</td><td>Apple</td><td class="mono">AAPLEDt8RpzPgXyhvFzkMBofvFSQw9gpeMCoUdPdLnB8</td><td class="mono">AAPL.US_USDC_PERP</td></tr>
+      <tr><td>NVDA</td><td>Nvidia</td><td class="mono">NVDAVuiB7hwd3m5Wa1JuHNovPaPG6BH1QNztbKFxNjv</td><td class="mono">NVDA.US_USDC_PERP</td></tr>
+      <tr><td>TSLA</td><td>Tesla</td><td class="mono">TSLAqBbv4CNCnzWFeB7LmydAyEiNMJtve7DYKLpdK4S</td><td class="mono">TSLA.US_USDC_PERP</td></tr>
+      <tr><td>SPY</td><td>State Street SPDR S&amp;P 500 ETF Trust</td><td class="mono">SPYBo66VJPFjh1pXMb9Le53kDYWTK1zzYVDeVRWtsbi</td><td class="mono">SPY.US_USDC_PERP</td></tr>
+      <tr><td>QQQ</td><td>Invesco QQQ Trust</td><td class="mono">QQQvDYxG7g11Rr4rnaJqDddmP9ocH74YhE3mDaG37R9</td><td class="mono">QQQ.US_USDC_PERP</td></tr>
+    </table>
+    <p class="note">Five of the 93 fingerprint-verified Sunrise mints — the fleet's original verified five. The model carries them as data only; it never reads them from the chain.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Lean demo transcript (poc-rwa, 23/23 checks)</h2>
+    <p class="note" style="margin-top:0">The binary's scenario: fingerprint pass for a Sunrise-shaped AAPL mint and exclusion of an xStocks-style one; then the AAPL lifecycle from empty — deposit 1,000,000 custody, mint 400,000, an over-custody mint rejected, redeem 150,000, a 2:1 split, a pause blocking minting — then the deviation check and quote gate on labeled SAMPLE prices.</p>
+    <div id="log">== Poc.Rwa demo: Sunrise × Backpack tokenized equities ==
+Sunrise-issued = Backpack Securities issuance, fingerprinted
+on-chain (Token-2022, six authorities = issuer, metadata name
+"&lt;Name&gt; - Backpack Securities"); xStocks mints fail it.
+registry: 5 assets (AAPL, NVDA, TSLA, SPY, QQQ) — real mints, verified 2026-11-24
+fingerprint: Sunrise-shaped AAPL mint issued = true
+fingerprint: xStocks-style AAPL mint (freeze authority differs) issued = false
+deposit custody 1000000 -&gt; custody 1000000, supply 0
+mint 400000 -&gt; custody 1000000, supply 400000 (backed: true)
+mint 700000 more (supply would exceed custody): true
+redeem 150000 -&gt; custody 850000, supply 250000 (headroom 600000, unchanged)
+split 2:1 -&gt; custody 1700000, supply 500000 (backed: true)
+pause the equity -&gt; mint blocked: true
+SAMPLE prices: spot 250000000 vs mark 250000000 micro-USDC -&gt; deviation 0 bps
+SAMPLE prices: spot 250000000 vs mark 240000000 micro-USDC -&gt; deviation 416 bps, flagged at 100 bps: true
+quote gate: Sunrise + backed + unpaused + SAMPLE equal prices -&gt; accept true
+quote gate: same but SAMPLE deviating prices -&gt; accept false
+
+PASS fingerprint: Sunrise-shaped AAPL mint passes
+PASS fingerprint: xStocks-style mint (freeze authority differs) is excluded
+PASS fingerprint: non-Token-2022 mint is excluded
+PASS fingerprint: metadata name without the Backpack Securities suffix is excluded
+PASS registry: five real assets listed
+PASS lifecycle: deposit custody 1000000 lands, supply untouched
+PASS lifecycle: mint 400000 against custody succeeds, backed
+PASS lifecycle: mint beyond custody is rejected
+PASS lifecycle: mint while paused is rejected
+PASS lifecycle: redeem 150000 drops custody and supply together
+PASS lifecycle: redeem headroom is unchanged (600000 before and after)
+PASS lifecycle: redeem more than supply is rejected
+PASS lifecycle: split 2:1 doubles custody and supply, backed
+PASS lifecycle: split by zero is rejected
+PASS transfer: unpaused equity, unfrozen holder, within balance — ok
+PASS transfer: frozen holding is rejected
+PASS transfer: amount above balance is rejected
+PASS deviation: SAMPLE equal prices give 0 bps, not flagged at 100
+PASS deviation: SAMPLE spot 250000000 vs mark 240000000 is 416 bps, flagged at 100
+PASS quote gate: accepts Sunrise + backed + unpaused + within threshold (SAMPLE prices)
+PASS quote gate: rejects a flagged deviation (SAMPLE prices)
+PASS quote gate: rejects a non-Sunrise mint
+PASS quote gate: rejects a paused equity
+SUMMARY: 23/23 checks passed
+RESULT: PASS</div>
+  </div>
+
+  <footer class="note">
+    Run the real thing: <span class="num">lake exe poc-rwa</span> — 23/23 checks, exit 0.
+    Grounding: the fleet's Sunrise monitor (<span class="num">sun.clawdcompute.us</span>), whose
+    universe is fingerprint-verified on-chain (2026-11-24); Sunrise developer API launched
+    2026-11-16 (docs.sunrise.xyz), adapter awaiting a key; Backpack Exchange public market
+    data is read-only.
+  </footer>
+</div>
+</body>
+</html>

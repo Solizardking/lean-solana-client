@@ -90,11 +90,19 @@
       shallow pool — with exact-out inversion and slippage/deadline guards
       that visibly reject.</p>
     </a>
+    <a class="card" href="rwa.html">
+      <h2>RWA &amp; tokenized equities <span class="tag">theorems proven</span></h2>
+      <p>Sunrise-issued tokenized equities (Backpack Securities): the on-chain
+      issuer fingerprint that excludes xStocks, the backing law
+      <code>supply ≤ custody</code> preserved across mint / redeem / split,
+      and a Backpack cross-venue quote gate — proven in
+      <code>Poc/Rwa.lean</code>. Model only; SAMPLE prices; no live execution.</p>
+    </a>
   </div>
 
   <footer>
     Run the real thing:
-    <code>lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap</code>,
+    <code>lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap poc-rwa</code>,
     then <code>./.lake/build/bin/poc-amm</code> and friends.
     See <code>../README.md</code> for what each PoC does and does not claim.
   </footer>

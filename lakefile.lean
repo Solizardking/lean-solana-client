@@ -35,3 +35,7 @@ lean_exe «poc-amm» where
 lean_exe «poc-swap» where
   root := `Poc.Swap
   supportInterpreter := true
+
+lean_exe «poc-rwa» where
+  root := `Poc.RwaExe
+  supportInterpreter := true
