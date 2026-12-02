@@ -50,16 +50,32 @@ def rex (w : Bool) (r x b : Nat) : Nat :=
   0x40 ||| (if w then 8 else 0) ||| ((r >>> 3) <<< 2) ||| ((x >>> 3) <<< 1) ||| (b >>> 3)
 def modrm (md reg rm : Nat) : Nat := (md <<< 6) ||| ((reg % 8) <<< 3) ||| (rm % 8)
 
-/-- [base + disp32] memory operand with `reg` field. -/
-def memOp (reg base : Nat) (disp : Int) : AsmM Unit := do
+/-- [base + disp32] memory operand with `reg` field (always disp32: EVEX needs this, because
+    EVEX's disp8 is scaled by the operand size, disp8*N). -/
+def memOp32 (reg base : Nat) (disp : Int) : AsmM Unit := do
   byte (modrm 2 reg base)
   if base % 8 == 4 then byte 0x24
   le32 disp
+/-- [base + disp] memory operand: disp8 (mod=01) when -128 ≤ disp ≤ 127, else disp32 (mod=10).
+    Same effective address either way; legacy and VEX encodings only. -/
+def memOp (reg base : Nat) (disp : Int) : AsmM Unit := do
+  if -128 ≤ disp && disp ≤ 127 then
+    byte (modrm 1 reg base)
+    if base % 8 == 4 then byte 0x24
+    byte (if disp < 0 then (disp + 256).toNat else disp.toNat)
+  else memOp32 reg base disp
 
 -- 64-bit moves
 def movRR (dst src : Reg) : AsmM Unit := bytes [rex true src 0 dst, 0x89, modrm 3 src dst]
+/-- rd := imm. imm < 2^32 uses `mov r32, imm32` (zero-extends to 64 bits, same result, no flags
+    touched, like movabs); larger values use the 10-byte `movabs r64, imm64`. -/
 def movRI (dst : Reg) (imm : Nat) : AsmM Unit := do
-  bytes [rex true 0 0 dst, 0xB8 + dst % 8]; le64 (imm % 2^64)
+  let v : Nat := imm % 2^64
+  if v < 2^32 then
+    if dst ≥ 8 then byte 0x41
+    byte (0xB8 + dst % 8); le32 (v : Int)
+  else
+    bytes [rex true 0 0 dst, 0xB8 + dst % 8]; le64 v
 def loadQ (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, 0x8B]; memOp dst base d
 def storeQ (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [rex true src 0 base, 0x89]; memOp src base d
 def load32 (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex false dst 0 base, 0x8B]; memOp dst base d
@@ -88,12 +104,19 @@ def negR := unary 3
 def divR := unary 6   -- unsigned rdx:rax / r
 def shlI (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex true 0 0 dst, 0xC1, modrm 3 4 dst, n]
 def shrI (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex true 0 0 dst, 0xC1, modrm 3 5 dst, n]
-def addRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 0 dst]; le32 imm
-def subRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 5 dst]; le32 imm
-def andRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 4 dst]; le32 imm
-def orRI  (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 1 dst]; le32 imm
-def xorRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 6 dst]; le32 imm
-def cmpRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 7 dst]; le32 imm
+/-- ALU r64, imm: `83 /ext ib` (imm8, sign-extended) when -128 ≤ imm ≤ 127, else `81 /ext id`.
+    The sign-extended operand is the same 64-bit value either way. -/
+def aluRI (ext : Nat) (dst : Reg) (imm : Int) : AsmM Unit := do
+  if -128 ≤ imm && imm ≤ 127 then
+    bytes [rex true 0 0 dst, 0x83, modrm 3 ext dst, (if imm < 0 then (imm + 256).toNat else imm.toNat)]
+  else
+    bytes [rex true 0 0 dst, 0x81, modrm 3 ext dst]; le32 imm
+def addRI := aluRI 0
+def orRI  := aluRI 1
+def andRI := aluRI 4
+def subRI := aluRI 5
+def xorRI := aluRI 6
+def cmpRI := aluRI 7
 /-- zero-extend low `w` bits of rax in place -/
 def truncRax (w : Nat) : AsmM Unit :=
   match w with
@@ -192,7 +215,7 @@ def eRRR (mm pp : Nat) (w : Bool) (opc dst s1 s2 : Nat) : AsmM Unit := do
   evexOp dst s2 s1 mm pp w opc; byte (modrm 3 dst s2)
 /-- EVEX reg, [base+disp] form (vvvv = s1), 512-bit -/
 def eRM (mm pp : Nat) (w : Bool) (opc dst s1 base : Nat) (d : Int) : AsmM Unit := do
-  evexOp dst base s1 mm pp w opc; memOp dst base d
+  evexOp dst base s1 mm pp w opc; memOp32 dst base d
 /-- EVEX shift by immediate: vvvv = dst (ignored), rm = src, reg = opcode extension, 512-bit -/
 def eShiftI (pp : Nat) (w : Bool) (opc ext dst src n : Nat) : AsmM Unit := do
   evexOp ext src dst 1 pp w opc; byte (modrm 3 ext src); byte n
