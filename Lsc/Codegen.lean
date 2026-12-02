@@ -117,9 +117,16 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   let .str (.str .anonymous pre) op := c | return false
   let some w := widthOf pre | return false
   let bin (k : CG Unit) : CG Bool := do argVar f ys 0 rax; argVar f ys 1 rcx; k; return true
-  -- rax := rax op ys[1], reading ys[1] from its home register when it has one (else via rcx)
-  let binR (k : Reg → AsmM Unit) : CG Bool := do
-    argVar f ys 0 rax; let r ← regArg f rcx ys[1]!; asm (k r); return true
+  -- rax := rax op ys[1], reading ys[1] straight from its home register, or from its stack
+  -- slot as a memory operand (km), instead of copying it into rcx first
+  let binR (k : Reg → AsmM Unit) (km : Reg → Int → AsmM Unit) : CG Bool := do
+    argVar f ys 0 rax
+    match ys[1]! with
+    | .var v => match f.homes.get? v.idx with
+      | some r => asm (k r)
+      | none => asm (km rbp (loc f v))
+    | .erased => asm do movRI rcx 1; k rcx
+    return true
   let immOf : Option Nat := match ys[1]?.getD .erased with
     | .var v => f.consts.get? v.idx
     | .erased => none
@@ -129,18 +136,18 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
     | some n => do argVar f ys 0 rax; asm (k n); return true
     | none => slow
   match op with
-  | "add" => binI (fun n => do addRI rax n; truncRax w) (binR fun r => do addRR rax r; truncRax w)
-  | "sub" => binI (fun n => do subRI rax n; truncRax w) (binR fun r => do subRR rax r; truncRax w)
-  | "land" => binI (fun n => andRI rax n) (binR (andRR rax))
-  | "lor"  => binI (fun n => orRI rax n) (binR (orRR rax))
-  | "xor"  => binI (fun n => xorRI rax n) (binR (xorRR rax))
+  | "add" => binI (fun n => do addRI rax n; truncRax w) (binR (fun r => do addRR rax r; truncRax w) (fun b d => do addRM rax b d; truncRax w))
+  | "sub" => binI (fun n => do subRI rax n; truncRax w) (binR (fun r => do subRR rax r; truncRax w) (fun b d => do subRM rax b d; truncRax w))
+  | "land" => binI (fun n => andRI rax n) (binR (andRR rax) (andRM rax))
+  | "lor"  => binI (fun n => orRI rax n) (binR (orRR rax) (orRM rax))
+  | "xor"  => binI (fun n => xorRI rax n) (binR (xorRR rax) (xorRM rax))
   | "shiftLeft" =>
       binI (fun n => do shlI rax (n.toNat % w); truncRax w) (bin (asm do andRI rcx (w-1); shlCl rax; truncRax w))
   | "shiftRight" => binI (fun n => shrI rax (n.toNat % w)) (bin (asm do andRI rcx (w-1); shrCl rax))
-  | "decEq" => binI (fun n => do cmpRI rax n; setccRax ccE) (binR fun r => do cmpRR rax r; setccRax ccE)
-  | "decLt" => binI (fun n => do cmpRI rax n; setccRax ccB) (binR fun r => do cmpRR rax r; setccRax ccB)
-  | "decLe" => binI (fun n => do cmpRI rax n; setccRax ccBE) (binR fun r => do cmpRR rax r; setccRax ccBE)
-  | "mul" => binR fun r => do imulRR rax r; truncRax w
+  | "decEq" => binI (fun n => do cmpRI rax n; setccRax ccE) (binR (fun r => do cmpRR rax r; setccRax ccE) (fun b d => do cmpRM rax b d; setccRax ccE))
+  | "decLt" => binI (fun n => do cmpRI rax n; setccRax ccB) (binR (fun r => do cmpRR rax r; setccRax ccB) (fun b d => do cmpRM rax b d; setccRax ccB))
+  | "decLe" => binI (fun n => do cmpRI rax n; setccRax ccBE) (binR (fun r => do cmpRR rax r; setccRax ccBE) (fun b d => do cmpRM rax b d; setccRax ccBE))
+  | "mul" => binR (fun r => do imulRR rax r; truncRax w) (fun b d => do imulRM rax b d; truncRax w)
   | "div" => bin (asm do
       let z ← newLabel; let e ← newLabel
       testRR rcx rcx; jcc ccE z; xorRR rdx rdx; divR rcx; jmp e

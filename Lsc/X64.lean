@@ -112,6 +112,15 @@ def subRR := alu 0x29
 def xorRR := alu 0x31
 def cmpRR := alu 0x39
 def testRR := alu 0x85
+/-- ALU r64, [base+d] (dst := dst op mem): the `op r64, r/m64` forms (opcode = reg-form + 2). -/
+def aluRM (opc : Nat) (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, opc]; memOp dst base d
+def addRM := aluRM 0x03
+def orRM  := aluRM 0x0B
+def andRM := aluRM 0x23
+def subRM := aluRM 0x2B
+def xorRM := aluRM 0x33
+def cmpRM := aluRM 0x3B
+def imulRM (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, 0x0F, 0xAF]; memOp dst base d
 def imulRR (dst src : Reg) : AsmM Unit := bytes [rex true dst 0 src, 0x0F, 0xAF, modrm 3 dst src]
 def shiftCl (ext : Nat) (dst : Reg) : AsmM Unit := bytes [rex true 0 0 dst, 0xD3, modrm 3 ext dst]
 def shlCl := shiftCl 4
