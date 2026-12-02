@@ -62,6 +62,9 @@ def rel32To (l : Nat) : AsmM Unit := do
 
 def rex (w : Bool) (r x b : Nat) : Nat :=
   0x40 ||| (if w then 8 else 0) ||| ((r >>> 3) <<< 2) ||| ((x >>> 3) <<< 1) ||| (b >>> 3)
+/-- REX for a non-64-bit operation: omitted when no register is r8..r15 (a bare 0x40 is a no-op
+    there). Not for byte-register operands, where 0x40 selects sil/dil instead of dh/bh. -/
+def rexOpt (r x b : Nat) : List Nat := if r < 8 && x < 8 && b < 8 then [] else [rex false r x b]
 def modrm (md reg rm : Nat) : Nat := (md <<< 6) ||| ((reg % 8) <<< 3) ||| (rm % 8)
 
 /-- [base + disp32] memory operand with `reg` field (always disp32: EVEX needs this, because
@@ -92,11 +95,12 @@ def movRI (dst : Reg) (imm : Nat) : AsmM Unit := do
     bytes [rex true 0 0 dst, 0xB8 + dst % 8]; le64 v
 def loadQ (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, 0x8B]; memOp dst base d
 def storeQ (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [rex true src 0 base, 0x89]; memOp src base d
-def load32 (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex false dst 0 base, 0x8B]; memOp dst base d
-def load16 (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, 0x0F, 0xB7]; memOp dst base d
-def load8  (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, 0x0F, 0xB6]; memOp dst base d
-def store32 (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [rex false src 0 base, 0x89]; memOp src base d
-def store16 (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [0x66, rex false src 0 base, 0x89]; memOp src base d
+def load32 (dst base : Reg) (d : Int) : AsmM Unit := do bytes (rexOpt dst 0 base ++ [0x8B]); memOp dst base d
+/-- movzx r32, m16 / m8: the 32-bit write zero-extends to 64 bits, so no REX.W is needed. -/
+def load16 (dst base : Reg) (d : Int) : AsmM Unit := do bytes (rexOpt dst 0 base ++ [0x0F, 0xB7]); memOp dst base d
+def load8  (dst base : Reg) (d : Int) : AsmM Unit := do bytes (rexOpt dst 0 base ++ [0x0F, 0xB6]); memOp dst base d
+def store32 (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes (rexOpt src 0 base ++ [0x89]); memOp src base d
+def store16 (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes ([0x66] ++ rexOpt src 0 base ++ [0x89]); memOp src base d
 def store8  (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [rex false src 0 base, 0x88]; memOp src base d
 
 -- ALU reg,reg (dst := dst op src)
@@ -156,12 +160,12 @@ def jmp (l : Nat) : AsmM Unit := do
 def call (l : Nat) : AsmM Unit := do byte 0xE8; rel32To l
 def ret : AsmM Unit := byte 0xC3
 /-- call *r -/
-def callR (r : Reg) : AsmM Unit := bytes [rex false 0 0 r, 0xFF, modrm 3 2 r]
-def rorI32 (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex false 0 0 dst, 0xC1, modrm 3 1 dst, n]
+def callR (r : Reg) : AsmM Unit := bytes (rexOpt 0 0 r ++ [0xFF, modrm 3 2 r])
+def rorI32 (dst : Reg) (n : Nat) : AsmM Unit := bytes (rexOpt 0 0 dst ++ [0xC1, modrm 3 1 dst, n])
 def rorI64 (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex true 0 0 dst, 0xC1, modrm 3 1 dst, n]
-def rorCl32 (dst : Reg) : AsmM Unit := bytes [rex false 0 0 dst, 0xD3, modrm 3 1 dst]
+def rorCl32 (dst : Reg) : AsmM Unit := bytes (rexOpt 0 0 dst ++ [0xD3, modrm 3 1 dst])
 def rorCl64 (dst : Reg) : AsmM Unit := bytes [rex true 0 0 dst, 0xD3, modrm 3 1 dst]
-def bswap32 (r : Reg) : AsmM Unit := bytes [rex false 0 0 r, 0x0F, 0xC8 + r % 8]
+def bswap32 (r : Reg) : AsmM Unit := bytes (rexOpt 0 0 r ++ [0x0F, 0xC8 + r % 8])
 def bswap64 (r : Reg) : AsmM Unit := bytes [rex true 0 0 r, 0x0F, 0xC8 + r % 8]
 /-- 3-byte VEX prefix + opcode. `r` = ModRM.reg (dst or opcode ext), `b` = ModRM.rm / base,
     `v` = VEX.vvvv source, `mm` 1=0F 2=0F38 3=0F3A, `pp` 0=none 1=66 2=F3 3=F2, `l` 0=128 1=256. -/
