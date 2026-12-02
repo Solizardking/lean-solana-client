@@ -29,6 +29,8 @@ structure AsmState where
   raxHolds : Option (Nat × Nat) := none
   /-- position of the most recent `bind` (a jump target: nothing is known about rax there) -/
   lastBind : Option Nat := none
+  /-- (end position, label) of a `jmp label` that is the last instruction emitted -/
+  lastJmp : Option (Nat × Nat) := none
 
 abbrev AsmM := StateT AsmState (Except String)
 
@@ -42,7 +44,15 @@ def le64 (u : Nat) : AsmM Unit := do
 def pos : AsmM Nat := return (← get).code.size
 
 def newLabel : AsmM Nat := modifyGet fun s => (s.nextLabel, { s with nextLabel := s.nextLabel + 1 })
+/-- Bind label `l` here. If the instruction just emitted is `jmp l` (a jump to the very next
+    instruction) and no label is bound after it, that jmp is deleted first: falling through is
+    the same control flow. (Labels bound at the jmp itself then land on `l`'s code, which is
+    exactly where the jmp sent them.) -/
 def bind (l : Nat) : AsmM Unit := do
+  let s ← get
+  let p := s.code.size
+  if s.lastJmp == some (p, l) && s.lastBind != some p && s.fixups.back? == some (p - 4, l) then
+    set { s with code := s.code.extract 0 (p - 5), fixups := s.fixups.pop, lastJmp := none }
   let p ← pos
   modify fun s => { s with labels := s.labels.insert l p, lastBind := some p }
 def rel32To (l : Nat) : AsmM Unit := do
@@ -140,7 +150,9 @@ def ccBE := 6
 /-- rax := (flags cc) ? 1 : 0 -/
 def setccRax (cc : Nat) : AsmM Unit := bytes [0x0F, 0x90 + cc, 0xC0, 0x0F, 0xB6, 0xC0]
 def jcc (cc : Nat) (l : Nat) : AsmM Unit := do bytes [0x0F, 0x80 + cc]; rel32To l
-def jmp (l : Nat) : AsmM Unit := do byte 0xE9; rel32To l
+def jmp (l : Nat) : AsmM Unit := do
+  byte 0xE9; rel32To l
+  modify fun s => { s with lastJmp := some (s.code.size, l) }
 def call (l : Nat) : AsmM Unit := do byte 0xE8; rel32To l
 def ret : AsmM Unit := byte 0xC3
 /-- call *r -/
