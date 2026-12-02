@@ -11,13 +11,6 @@
 
 open PP
 
-partial def vCmp (a b n w : UInt64) : UInt64 :=
-  if n == 0 then 1
-  else
-    let x := load8 a w
-    let y := load8 b x
-    if x == y then vCmp (a + 1) (b + 1) (n - 1) y else 0
-
 def lsc_main (w : UInt64) : UInt64 :=
   let auxB := bytesAlloc 65536 w
   let aux := bytesPtr auxB w

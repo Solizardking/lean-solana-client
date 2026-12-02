@@ -23,13 +23,6 @@
 
 open PP
 
-partial def vCmp (a b n w : UInt64) : UInt64 :=
-  if n == 0 then 1
-  else
-    let x := load8 a w
-    let y := load8 b x
-    if x == y then vCmp (a + 1) (b + 1) (n - 1) y else 0
-
 /-- fills 31 lockout records at `base` (16 B each): slots 2000..=2030 with
     confirmation counts 31..=1 -- the full-tower fixture inputs, matching
     scripts/vote_fixtures (Agave side) exactly -/

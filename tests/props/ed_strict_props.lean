@@ -11,7 +11,7 @@
     signatures in-Lean (deterministic PRNG seeds, varied message lengths)
     that verifyStrict must accept. -/
 
-open LSC PP Ed in
+open LSC PP Ed
 /-- the 8 small-order encodings as 4 LE u64 words each, selected by idx*4+j -/
 def smallWord (i : UInt64) : UInt64 :=
   if i == 0 then 1 else if i == 1 then 0 else if i == 2 then 0 else if i == 3 then 0 else
@@ -29,12 +29,10 @@ def smallWord (i : UInt64) : UInt64 :=
   if i == 28 then 0xb027b2c28f95e826 else if i == 29 then 0xf098eff289f4c345 else
   if i == 30 then 0x3933c6d305acdfd5 else 0x85fc536d880238b1
 
-open LSC PP Ed in
 partial def putSmall (dst idx j w : UInt64) : UInt64 :=
   if j >= 4 then after w w else
     putSmall dst idx (j + 1) (store64 (dst + 8 * j) (smallWord (idx * 4 + j)) w)
 
-open LSC PP Ed in
 /-- cross product over idx = a*8 + r: A = small[a], R = small[r], S = 0;
     verifyStrict must reject all 64 -/
 partial def sweepCross (pk sig msg buf idx bad w : UInt64) : UInt64 :=
@@ -45,7 +43,6 @@ partial def sweepCross (pk sig msg buf idx bad w : UInt64) : UInt64 :=
     let v := verifyStrict pk msg 17 sig buf w
     sweepCross pk sig msg buf (idx + 1) (bad + (if v == 0 then 0 else 1)) v
 
-open LSC PP Ed in
 /-- honest signatures: PRNG seeds, message lengths 0..~200; strict+plain accept -/
 partial def sweepHonest (seed pk sig msg buf k bad w : UInt64) : UInt64 :=
   if k >= 32 then after w bad else
@@ -65,7 +62,6 @@ partial def sweepHonest (seed pk sig msg buf k bad w : UInt64) : UInt64 :=
     let v2 := verify pk msg len sig buf v1
     sweepHonest s pk sig msg buf (k + 1) (bad + (if v1 == 1 && v2 == 1 then 0 else 1)) v2
 
-open LSC PP Ed in
 def lsc_main (w : UInt64) : UInt64 :=
   let work := CU.mmap 1048576 w
   let pk := work
