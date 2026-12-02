@@ -14,7 +14,7 @@ GOSSIP="prog/gossip/strdata.lean prog/gossip/net.lean prog/gossip/wire.lean"
 python3 scripts/gen_gossip_strdata.py > prog/gossip/strdata.lean || { echo "FAIL gen strdata"; exit 1; }
 python3 scripts/gen_gossip_expected.py > tests/gossip/expected.lean || { echo "FAIL gen expected"; exit 1; }
 
-$L build out/gossip_vectors $CRYPTO $GOSSIP tests/gossip/expected.lean tests/gossip/vectors.lean >/dev/null 2>&1 \
+$L build out/gossip_vectors $CRYPTO $GOSSIP tests/gossip/expected.lean tests/report.lean tests/gossip/vectors.lean >/dev/null 2>&1 \
   || { echo "FAIL build vectors"; fail=1; }
 if [ -x out/gossip_vectors ]; then
   out=$(./out/gossip_vectors)

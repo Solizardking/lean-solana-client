@@ -8,14 +8,13 @@
 
     Prints one PASS/FAIL line per property; the runner requires bad=0. -/
 
-open LSC PP QC in
+open LSC PP QC
 /-- 1 iff all n bytes at p equal b -/
 partial def allEq (p n b w : UInt64) : UInt64 :=
   if n == 0 then after w 1 else
     let x := load8 p w
     if x != b then after x 0 else allEq (p + 1) (n - 1) b x
 
-open LSC PP QC in
 def report (name : String) (bad w : UInt64) : UInt64 :=
   let w := writeStr 1 (if bad == 0 then "PASS " else "FAIL ") w
   let w := writeStr 1 name w
@@ -28,19 +27,16 @@ def report (name : String) (bad w : UInt64) : UInt64 :=
    F_SRXCONTIG untouched. Includes wrap pairs (off near 2^64) that the
    pre-fix `off + n > limit` check let through when the sum wrapped. -/
 
-open LSC PP QC in
 def crOff (k : UInt64) : UInt64 :=
   if k == 0 then 0x10001 else if k == 1 then 0 else if k == 2 then 0x8000 else
   if k == 3 then 0xFFFFFFFFFFFFFFF6 else if k == 4 then 20 else
   if k == 5 then 0x10000 else if k == 6 then 0xFFFF else 0x8000000000000000
 
-open LSC PP QC in
 def crN (k : UInt64) : UInt64 :=
   if k == 0 then 16 else if k == 1 then 0x10001 else if k == 2 then 0x8001 else
   if k == 3 then 20 else if k == 4 then 0xFFFFFFFFFFFFFFF6 else
   if k == 5 then 1 else if k == 6 then 2 else 0x8000000000000000
 
-open LSC PP QC in
 partial def sweepCrypto (c data k bad w : UInt64) : UInt64 :=
   if k >= 8 then after w bad else
     -- reset sentinels: CRX(0) and HAVE(0) filled with 0x5A, contig = 7
@@ -54,19 +50,16 @@ partial def sweepCrypto (c data k bad w : UInt64) : UInt64 :=
     let ok := if e1 == 1 && e2 == 1 && g == 7 then 0 else 1
     sweepCrypto c data (k + 1) (bad + ok) g
 
-open LSC PP QC in
 def stOff (k : UInt64) : UInt64 :=
   if k == 0 then 0x100001 else if k == 1 then 0 else if k == 2 then 0x80000 else
   if k == 3 then 0xFFFFFFFFFFFFFFF6 else if k == 4 then 20 else
   if k == 5 then 0x100000 else if k == 6 then 0xFFFF0 else 0x8000000000000000
 
-open LSC PP QC in
 def stN (k : UInt64) : UInt64 :=
   if k == 0 then 16 else if k == 1 then 0x100001 else if k == 2 then 0x80010 else
   if k == 3 then 20 else if k == 4 then 0xFFFFFFFFFFFFFFF6 else
   if k == 5 then 1 else if k == 6 then 32 else 16
 
-open LSC PP QC in
 partial def sweepStream (c data k bad w : UInt64) : UInt64 :=
   if k >= 8 then after w bad else
     let w := CU.fill (c + SRX) 0xA5 0x100000 w
@@ -86,7 +79,6 @@ partial def sweepStream (c data k bad w : UInt64) : UInt64 :=
    past endp must stop parsing (return 3) and write nothing. A well-formed
    short frame must still be accepted (return 1, bytes land). -/
 
-open LSC PP QC in
 def framesTest (c buf w : UInt64) : UInt64 :=
   let data := buf + 64
   let w := CU.fill data 0x41 16 w
@@ -127,7 +119,6 @@ def framesTest (c buf w : UInt64) : UInt64 :=
    pn 0..9: the (planted, never-sent) entry for pn 500 must stay state=1
    and ACKED_BYTES / INFLIGHT must reflect exactly 10 packets of 100 B. -/
 
-open LSC PP QC in
 partial def plantSent (c pn w : UInt64) : UInt64 :=
   if pn >= 10 then after w w else
     let e := ent c pn
@@ -137,13 +128,11 @@ partial def plantSent (c pn w : UInt64) : UInt64 :=
     let w := store64 (e + 24) 0 w
     plantSent c (pn + 1) w
 
-open LSC PP QC in
 partial def countAcked (c pn bad w : UInt64) : UInt64 :=
   if pn >= 10 then after w bad else
     let s := load64 (ent c pn + 16) w
     countAcked c (pn + 1) (bad + (if s >>> 56 == 2 then 0 else 1)) s
 
-open LSC PP QC in
 def ackSpanTest (c w : UInt64) : UInt64 :=
   let w := st c (F_PN + 16) 10 w
   let w := st c F_INFLIGHT 1000 w
@@ -172,7 +161,6 @@ def ackSpanTest (c w : UInt64) : UInt64 :=
    zero bytes (each extra range = gap 0 + len 0 = 2 bytes). The returned
    cursor must advance past exactly 256 ranges, not 5000. -/
 
-open LSC PP QC in
 def ackCapTest (c buf w : UInt64) : UInt64 :=
   let w := CU.zero buf 30000 w
   let w := store8 buf 9 w
@@ -193,7 +181,6 @@ def ackCapTest (c buf w : UInt64) : UInt64 :=
    sentinel to tn + 2*srtt + 20 ms and advance F_LACKED. Pre-fix, F_PTO
    was left at the old deadline. -/
 
-open LSC PP QC in
 def ptoTest (c buf w : UInt64) : UInt64 :=
   let w := st c (F_PN + 16) 10 w
   let w := st c F_LACKED 0 w
@@ -229,7 +216,6 @@ def ptoTest (c buf w : UInt64) : UInt64 :=
   let la2 := ld c F_LACKED pto2
   bad3 + (if pto2 == 222 && la2 == 0 then 0 else 1)
 
-open LSC PP QC in
 def lsc_main (w : UInt64) : UInt64 :=
   let c := CU.mmap REGION w
   let data := CU.mmap 4096 c

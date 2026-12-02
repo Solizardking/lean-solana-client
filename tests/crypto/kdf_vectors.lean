@@ -2,7 +2,7 @@
     1 hmac: [klen][mlen][key][msg]           2 hkdf: [slen][ilen][nlen][L][salt][ikm][info]
     3 x25519: [k 32][u 32]                   4 x25519 iterate: [iters] (RFC 7748 §5.2)
     5 x25519 public key: [k 32] -/
-open LSC PP in
+open LSC PP
 partial def iter (k u t n w : UInt64) : UInt64 :=
   if n == 0 then w else
     let w := X25519.x25519 k u t w
@@ -10,7 +10,6 @@ partial def iter (k u t n w : UInt64) : UInt64 :=
     let w := CU.copy k t 32 w
     iter k u t (n - 1) w
 
-open LSC PP in
 partial def runK (p endp work sc w : UInt64) : UInt64 :=
   if p >= endp then w else
     let tag := load64 p w
@@ -52,7 +51,6 @@ partial def runK (p endp work sc w : UInt64) : UInt64 :=
       let w := CU.printHex "pub=" work 32 w
       runK (p + 40) endp work sc w
 
-open LSC PP in
 def lsc_main (w : UInt64) : UInt64 :=
   let inp := CU.mmap 4194304 w
   let n := CU.readAll inp 0 inp

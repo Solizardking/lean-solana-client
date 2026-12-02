@@ -2,7 +2,7 @@
     limbs < 2^51 (plus a small headroom term, as fcarry outputs have), 4000 multiplications
     and 1000 squarings; the two paths must agree limb-for-limb (both end in the same
     carry-chain shape). Prints mismatch counts; the runner requires 0. -/
-open LSC PP CU Ed in
+open LSC PP CU Ed
 partial def loop (s : UInt64) (a b : Fe) (n bad w : UInt64) : UInt64 × UInt64 :=
   if n == 0 then (bad, w) else
     let s := s ^^^ (s <<< 13)
@@ -21,7 +21,6 @@ partial def loop (s : UInt64) (a b : Fe) (n bad w : UInt64) : UInt64 × UInt64 :
     let eq2 := if x2.l0 == y2.l0 && x2.l1 == y2.l1 && x2.l2 == y2.l2 && x2.l3 == y2.l3 && x2.l4 == y2.l4 then 0 else 1
     loop s2 a b (n - 1) (bad + eq + eq2) w
 
-open LSC PP CU Ed in
 def lsc_main (w : UInt64) : UInt64 :=
   let (bad, w) := loop 0x9E3779B97F4A7C15 feOne feOne 2000 0 w
   let w := writeStr 1 "fmulV mismatches=" w

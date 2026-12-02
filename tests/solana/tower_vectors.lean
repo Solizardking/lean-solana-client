@@ -7,16 +7,6 @@
 
 open PP
 
-def report (name : String) (ok w : UInt64) : UInt64 :=
-  if ok == 1 then
-    let w := writeStr 1 "PASS " w
-    let w := writeStr 1 name w
-    writeStr 1 "\n" w
-  else
-    let w := writeStr 1 "FAIL " w
-    let w := writeStr 1 name w
-    writeStr 1 "\n" w
-
 partial def vCmp (a b n w : UInt64) : UInt64 :=
   if n == 0 then 1
   else

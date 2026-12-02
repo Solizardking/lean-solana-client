@@ -80,6 +80,14 @@ def storeVar (f : FnCtx) (v : VarId) (r : Reg := rax) : CG Unit :=
 
 def argVar (f : FnCtx) (ys : Array Arg) (i : Nat) (r : Reg) : CG Unit := loadArg f r ys[i]!
 
+/-- A literal immediate argument: `ys[i]` must be a scalar-literal var. -/
+def litArg (f : FnCtx) (c : Name) (ys : Array Arg) (i : Nat) (what : String) : CG Nat := do
+  match ys[i]! with
+  | .var v => match f.consts.get? v.idx with
+    | some n => pure n
+    | none => fail s!"{c}: {what} must be a literal"
+  | _ => fail s!"{c}: {what} must be a literal"
+
 def widthOf (pfx : String) : Option Nat :=
   match pfx with
   | "UInt8" => some 8 | "UInt16" => some 16 | "UInt32" => some 32
@@ -108,6 +116,7 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
     match immOf with
     | some n => do argVar f ys 0 rax; asm (k n); return true
     | none => slow
+  let truncTo (w : Nat) : CG Bool := do argVar f ys 0 rax; asm (truncRax w); return true
   match op with
   | "add" => binI (fun n => do addRI rax n; truncRax w) (bin (asm do addRR rax rcx; truncRax w))
   | "sub" => binI (fun n => do subRI rax n; truncRax w) (bin (asm do subRR rax rcx; truncRax w))
@@ -130,9 +139,7 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
       testRR rcx rcx; jcc ccE z; xorRR rdx rdx; divR rcx; movRR rax rdx; bind z)
   | "complement" => do argVar f ys 0 rax; asm (do notR rax; truncRax w); return true
   | "neg" => do argVar f ys 0 rax; asm (do negR rax; truncRax w); return true
-  | "toUInt8"  => do argVar f ys 0 rax; asm (truncRax 8); return true
-  | "toUInt16" => do argVar f ys 0 rax; asm (truncRax 16); return true
-  | "toUInt32" => do argVar f ys 0 rax; asm (truncRax 32); return true
+  | "toUInt8" => truncTo 8 | "toUInt16" => truncTo 16 | "toUInt32" => truncTo 32
   | "toUInt64" | "toUSize" => do argVar f ys 0 rax; return true
   | "toNat" => do   -- small Nat only (< 2^62); larger traps
       argVar f ys 0 rax
@@ -151,6 +158,7 @@ def lowerNat (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   let bin (k : AsmM Unit) : CG Bool := do argVar f ys 0 rax; argVar f ys 1 rcx; asm k; return true
   let trapO : AsmM Unit := do let ok ← newLabel; jcc 1 ok; ud2; bind ok   -- jno ok
   let untag2 : AsmM Unit := do shrI rax 1; shrI rcx 1
+  let shrTrunc (w : Nat) : CG Bool := do argVar f ys 0 rax; asm (do shrI rax 1; truncRax w); return true
   match op with
   | "add" => bin do subRI rax 1; addRR rax rcx; trapO
   | "sub" => bin do
@@ -179,9 +187,7 @@ def lowerNat (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
       asm do let z ← newLabel; cmpRI rax 1; jcc ccE z; subRI rax 2; bind z
       return true
   | "toUInt64" | "toUSize" => do argVar f ys 0 rax; asm (shrI rax 1); return true
-  | "toUInt8" => do argVar f ys 0 rax; asm (do shrI rax 1; truncRax 8); return true
-  | "toUInt16" => do argVar f ys 0 rax; asm (do shrI rax 1; truncRax 16); return true
-  | "toUInt32" => do argVar f ys 0 rax; asm (do shrI rax 1; truncRax 32); return true
+  | "toUInt8" => shrTrunc 8 | "toUInt16" => shrTrunc 16 | "toUInt32" => shrTrunc 32
   | _ => return false
 
 inductive AConv | raw | untag | const (n : Nat)
@@ -275,22 +281,16 @@ def lowerSimdNew (f : FnCtx) (c : Name) (op : String) (ys : Array Arg)
       asm (vRRR mm 1 0 opc r a b)
   | "vsrl32x" | "vsll32x" => do
       let r ← k 0; let a ← k 1
-      let n ← match ys[2]! with
-        | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: shift must be a literal"
-        | _ => fail s!"{c}: shift must be a literal"
+      let n ← litArg f c ys 2 "shift"
       asm (vShiftI 0x72 (if op == "vsrl32x" then 2 else 6) r a n)
   | "vshufd" | "vpalignr" => do
       let r ← k 0; let a ← k 1
-      let n ← match ys[2]! with
-        | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: imm must be a literal"
-        | _ => fail s!"{c}: imm must be a literal"
+      let n ← litArg f c ys 2 "imm"
       if op == "vshufd" then
         asm (do vexOp r a 0 1 1 0 false 0x70; byte (modrm 3 r a); byte (n % 256))
       else
         let b ← k 2
-        let n ← match ys[3]! with
-          | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: imm must be a literal"
-          | _ => fail s!"{c}: imm must be a literal"
+        let n ← litArg f c ys 3 "imm"
         asm (do vRRR 3 1 0 0x0F r a b; byte (n % 256))
   -- VAES / VPCLMULQDQ at 256-bit (VEX forms)
   | "vaesenc256" | "vaesenclast256" => do
@@ -301,9 +301,7 @@ def lowerSimdNew (f : FnCtx) (c : Name) (op : String) (ys : Array Arg)
       asm (vRM 2 1 1 (if op == "vaesenc256m" then 0xDC else 0xDD) r a b d)
   | "vclmul256" => do
       let r ← k 0; let a ← k 1; let b ← k 2
-      let n ← match ys[3]! with
-        | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: imm must be a literal"
-        | _ => fail s!"{c}: imm must be a literal"
+      let n ← litArg f c ys 3 "imm"
       asm (do vRRR 3 1 1 0x44 r a b; byte (n % 256))
   -- AVX-512 (EVEX) forms; zmm registers may go to 31
   | "vload512" | "vstore512" | "vbcast32z" | "vbcast64z" => do
@@ -315,18 +313,14 @@ def lowerSimdNew (f : FnCtx) (c : Name) (op : String) (ys : Array Arg)
         | _ => eRM 2 1 true 0x59 r 0 b d)
   | "vsrl32z" | "vsll32z" | "vsrl64z" | "vsll64z" => do
       let r ← k 0; let a ← k 1
-      let n ← match ys[2]! with
-        | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: shift must be a literal"
-        | _ => fail s!"{c}: shift must be a literal"
+      let n ← litArg f c ys 2 "shift"
       let (w, opc, ext) := match op with
         | "vsrl32z" => (false, 0x72, 2) | "vsll32z" => (false, 0x72, 6)
         | "vsrl64z" => (true, 0x73, 2) | _ => (true, 0x73, 6)
       asm (eShiftI 1 w opc ext r a n)
   | "vclmulz" => do
       let r ← k 0; let a ← k 1; let b ← k 2
-      let n ← match ys[3]! with
-        | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: imm must be a literal"
-        | _ => fail s!"{c}: imm must be a literal"
+      let n ← litArg f c ys 3 "imm"
       asm (do eRRR 3 1 false 0x44 r a b; byte (n % 256))
   | "vadd32z" | "vadd64z" | "vsub64z" | "vxorz" | "vandz" | "vorz" | "vandnz" | "vshufbz"
   | "vpermq" | "vmadd52lo" | "vmadd52hi" | "vaesencz" | "vaesenclastz" => do
@@ -467,15 +461,11 @@ def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
           asm (vRRR 2 1 0 (if op == "vaesenc" then 0xDC else 0xDD) r a b)
       | "vclmul" => do
           let r ← k 0; let a ← k 1; let b ← k 2
-          let n ← match ys[3]! with
-            | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: imm must be a literal"
-            | _ => fail s!"{c}: imm must be a literal"
+          let n ← litArg f c ys 3 "imm"
           asm (do vRRR 3 1 0 0x44 r a b; byte (n % 256))
       | "vsrl32" | "vsll32" | "vsrl64" | "vsll64" => do
           let r ← k 0; let a ← k 1
-          let n ← match ys[2]! with
-            | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: shift must be a literal"
-            | _ => fail s!"{c}: shift must be a literal"
+          let n ← litArg f c ys 2 "shift"
           let (opc, ext) := match op with
             | "vsrl32" => (0x72, 2) | "vsll32" => (0x72, 6) | "vsrl64" => (0x73, 2) | _ => (0x73, 6)
           asm (vShiftI opc ext r a n)
@@ -793,8 +783,6 @@ def emitFn (n : Name) : CG Unit := do
     if let some r := homes.get? xs[k]!.x.idx then asm (loadQ r rbp (16 + 8 * (k : Int)))
   asm (bind bl)
   emitBody f body
-
-def leStr (n w : Nat) : List UInt8 := (List.range w).map fun i => ((n >>> (8*i)) % 256).toUInt8
 
 /-- Returns (text image, symbols). The image is followed by a page-aligned RW bss of `globalsSize`. -/
 def compileProgram (decls : Array Decl) (hdr : Nat) (useRA : Bool := true) : Except String (ByteArray × Array (Nat × Name)) := do

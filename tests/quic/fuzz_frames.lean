@@ -1,7 +1,7 @@
 /-! Robustness: feed random and structure-aware corrupted QUIC frame payloads (all three packet
     number spaces) and raw datagrams to the client's parsers. Must neither crash nor hang.
     stdin: records [len u16 LE][bytes]. -/
-open LSC PP QC in
+open LSC PP QC
 partial def fz (c p endp k w : UInt64) : UInt64 :=
   if p + 2 > endp then after w k else
     let n := load16 p w
@@ -16,7 +16,6 @@ partial def fz (c p endp k w : UInt64) : UInt64 :=
     let w := st c F_CLOSED 0 w
     fz c (d + n) endp (k + 1) w
 
-open LSC PP QC in
 def lsc_main (w : UInt64) : UInt64 :=
   let inp := CU.mmap 16777216 w
   let n := CU.readAll inp 0 inp
