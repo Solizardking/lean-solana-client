@@ -255,6 +255,35 @@ def emitSyscall (f : FnCtx) (ys : Array Arg) : CG Unit := withSysSave f do
   for i in (List.range 6).reverse do asm (pop sysRegs[i]!)
   asm do movRR rax r11; syscall
 
+/-- A literal (constant) argument `ys[i]`, else fail with "`c`: `what` must be a literal". -/
+def litArg (f : FnCtx) (c : Name) (ys : Array Arg) (i : Nat) (what : String) : CG Nat :=
+  match ys[i]! with
+  | .var v => match f.consts.get? v.idx with
+    | some n => pure n
+    | none => fail s!"{c}: {what} must be a literal"
+  | _ => fail s!"{c}: {what} must be a literal"
+
+/-- A literal vector-register argument v0..v15. -/
+def vecReg (f : FnCtx) (c : Name) (ys : Array Arg) (i : Nat) : CG Nat := do
+  match ys[i]? with
+  | some (.var v) => match f.consts.get? v.idx with
+    | some n => if n < 16 then pure n else fail s!"{c}: vector register {n} out of range"
+    | none => fail s!"{c}: argument {i} must be a literal"
+  | _ => fail s!"{c}: argument {i} must be a literal"
+
+/-- A memory argument: folds `b + k` into [b + k]; uses b's register when it has one, else rcx. -/
+def vecMem (f : FnCtx) (c : Name) (ys : Array Arg) (i : Nat) : CG (Reg × Int) := do
+  let (v, d) : Option VarId × Int := match ys[i]! with
+    | .var a => match f.addrs.get? a.idx with
+      | some (b, kk) => (some b, kk)
+      | none => (some a, 0)
+    | .erased => (none, 0)
+  match v with
+  | some b => match f.homes.get? b.idx with
+    | some r => return (r, d)
+    | none => do loadVar f rcx b; return (rcx, d)
+  | none => fail s!"{c}: bad address"
+
 /- Lowering for the SIMD2 intrinsic families (xmm forms, VAES/VPCLMUL 256, AVX-512 EVEX,
    SHA-NI), split out of `lowerIntrinsic` so its match stays small enough to elaborate.
    `k` reads a literal vector-register argument, `memArg` resolves a memory argument. -/
@@ -274,22 +303,16 @@ def lowerSimdNew (f : FnCtx) (c : Name) (op : String) (ys : Array Arg)
       asm (vRRR mm 1 0 opc r a b)
   | "vsrl32x" | "vsll32x" => do
       let r ← k 0; let a ← k 1
-      let n ← match ys[2]! with
-        | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: shift must be a literal"
-        | _ => fail s!"{c}: shift must be a literal"
+      let n ← litArg f c ys 2 "shift"
       asm (vShiftI 0x72 (if op == "vsrl32x" then 2 else 6) r a n)
   | "vshufd" | "vpalignr" => do
       let r ← k 0; let a ← k 1
-      let n ← match ys[2]! with
-        | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: imm must be a literal"
-        | _ => fail s!"{c}: imm must be a literal"
+      let n ← litArg f c ys 2 "imm"
       if op == "vshufd" then
         asm (do vexOp r a 0 1 1 0 false 0x70; byte (modrm 3 r a); byte (n % 256))
       else
         let b ← k 2
-        let n ← match ys[3]! with
-          | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: imm must be a literal"
-          | _ => fail s!"{c}: imm must be a literal"
+        let n ← litArg f c ys 3 "imm"
         asm (do vRRR 3 1 0 0x0F r a b; byte (n % 256))
   -- VAES / VPCLMULQDQ at 256-bit (VEX forms)
   | "vaesenc256" | "vaesenclast256" => do
@@ -300,9 +323,7 @@ def lowerSimdNew (f : FnCtx) (c : Name) (op : String) (ys : Array Arg)
       asm (vRM 2 1 1 (if op == "vaesenc256m" then 0xDC else 0xDD) r a b d)
   | "vclmul256" => do
       let r ← k 0; let a ← k 1; let b ← k 2
-      let n ← match ys[3]! with
-        | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: imm must be a literal"
-        | _ => fail s!"{c}: imm must be a literal"
+      let n ← litArg f c ys 3 "imm"
       asm (do vRRR 3 1 1 0x44 r a b; byte (n % 256))
   -- AVX-512 (EVEX) forms; zmm registers may go to 31
   | "vload512" | "vstore512" | "vbcast32z" | "vbcast64z" => do
@@ -314,18 +335,14 @@ def lowerSimdNew (f : FnCtx) (c : Name) (op : String) (ys : Array Arg)
         | _ => eRM 2 1 true 0x59 r 0 b d)
   | "vsrl32z" | "vsll32z" | "vsrl64z" | "vsll64z" => do
       let r ← k 0; let a ← k 1
-      let n ← match ys[2]! with
-        | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: shift must be a literal"
-        | _ => fail s!"{c}: shift must be a literal"
+      let n ← litArg f c ys 2 "shift"
       let (w, opc, ext) := match op with
         | "vsrl32z" => (false, 0x72, 2) | "vsll32z" => (false, 0x72, 6)
         | "vsrl64z" => (true, 0x73, 2) | _ => (true, 0x73, 6)
       asm (eShiftI 1 w opc ext r a n)
   | "vclmulz" => do
       let r ← k 0; let a ← k 1; let b ← k 2
-      let n ← match ys[3]! with
-        | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: imm must be a literal"
-        | _ => fail s!"{c}: imm must be a literal"
+      let n ← litArg f c ys 3 "imm"
       asm (do eRRR 3 1 false 0x44 r a b; byte (n % 256))
   | "vadd32z" | "vadd64z" | "vsub64z" | "vxorz" | "vandz" | "vorz" | "vandnz" | "vshufbz"
   | "vpermq" | "vmadd52lo" | "vmadd52hi" | "vaesencz" | "vaesenclastz" => do
@@ -357,6 +374,61 @@ def lowerSimdNew (f : FnCtx) (c : Name) (op : String) (ys : Array Arg)
       asm (sha256msg2m r b d)
   | _ => fail s!"lowerSimdNew: unknown op {c}"
 
+/-- AVX2 / SSE / AVX-512 / SHA-NI vector intrinsics on explicit vector registers (ymm/xmm/zmm).
+    Register operands must be literals; the last argument is the token, returned unchanged. -/
+def vecOps : List String := [
+  "vload", "vload128", "vstore", "vstore128", "vbcast32", "vadd32", "vadd64", "vxor", "vand",
+  "vor", "vandn", "vshufb", "vadd32m", "vsrl32", "vsll32", "vsrl64", "vsll64",
+  "vaesenc", "vaesenclast", "vaesencm", "vaesenclastm", "vxor128m", "vclmul",
+  "vadd32x", "vadd32xm", "vshufbx", "vsrl32x", "vsll32x", "vshufd", "vpalignr", "vunpacklo64", "vunpackhi64",
+  "vaesenc256", "vaesenclast256", "vaesenc256m", "vaesenclast256m", "vclmul256",
+  "vload512", "vstore512", "vbcast32z", "vbcast64z", "vadd32z", "vadd64z", "vsub64z",
+  "vxorz", "vandz", "vorz", "vandnz", "vshufbz", "vpermq",
+  "vsrl32z", "vsll32z", "vsrl64z", "vsll64z", "vmadd52lo", "vmadd52hi",
+  "vaesencz", "vaesenclastz", "vclmulz",
+  "sha256rnds2", "sha256rnds2m", "sha256msg1", "sha256msg2", "sha256msg2m"]
+
+def lowerVec (f : FnCtx) (c : Name) (op : String) (ys : Array Arg) : CG Unit := do
+  let k := vecReg f c ys
+  let memArg := vecMem f c ys
+  match op with
+  | "vload" | "vload128" | "vbcast32" => do
+      let r ← k 0; let (b, d) ← memArg 1
+      asm (if op == "vbcast32" then vBcast32 r b d else vLoad (if op == "vload" then 1 else 0) r b d)
+  | "vstore" | "vstore128" => do
+      let r ← k 0; let (b, d) ← memArg 1
+      asm (vStore (if op == "vstore" then 1 else 0) r b d)
+  | "vadd32m" => do
+      let r ← k 0; let a ← k 1; let (b, d) ← memArg 2
+      asm (vRM 1 1 1 0xFE r a b d)
+  | "vaesencm" | "vaesenclastm" | "vxor128m" => do
+      let r ← k 0; let a ← k 1; let (b, d) ← memArg 2
+      asm (match op with
+        | "vaesencm" => vRM 2 1 0 0xDC r a b d
+        | "vaesenclastm" => vRM 2 1 0 0xDD r a b d
+        | _ => vRM 1 1 0 0xEF r a b d)
+  | "vaesenc" | "vaesenclast" => do
+      let r ← k 0; let a ← k 1; let b ← k 2
+      asm (vRRR 2 1 0 (if op == "vaesenc" then 0xDC else 0xDD) r a b)
+  | "vclmul" => do
+      let r ← k 0; let a ← k 1; let b ← k 2
+      let n ← litArg f c ys 3 "imm"
+      asm (do vRRR 3 1 0 0x44 r a b; byte (n % 256))
+  | "vsrl32" | "vsll32" | "vsrl64" | "vsll64" => do
+      let r ← k 0; let a ← k 1
+      let n ← litArg f c ys 2 "shift"
+      let (opc, ext) := match op with
+        | "vsrl32" => (0x72, 2) | "vsll32" => (0x72, 6) | "vsrl64" => (0x73, 2) | _ => (0x73, 6)
+      asm (vShiftI opc ext r a n)
+  | "vadd32" | "vadd64" | "vxor" | "vand" | "vor" | "vandn" | "vshufb" => do
+      let r ← k 0; let a ← k 1; let b ← k 2
+      let (mm, opc) := match op with
+        | "vadd32" => (1, 0xFE) | "vadd64" => (1, 0xD4) | "vxor" => (1, 0xEF) | "vand" => (1, 0xDB)
+        | "vor" => (1, 0xEB) | "vandn" => (1, 0xDF) | _ => (2, 0x00)   -- vshufb
+      asm (vRRR mm 1 1 opc r a b)
+  | _ => lowerSimdNew f c op ys k memArg
+  argVar f ys (ys.size - 1) rax
+
 /- Compiler intrinsics: Lean declares them as `@[extern "lsc_*"] opaque LSC.*`. -/
 set_option maxHeartbeats 1600000 in
 def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
@@ -376,6 +448,9 @@ def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   let ld (w : Nat) : CG Bool := do let (b, k) ← addr rcx; asm (loadW w rax b k); return true
   let st (w : Nat) : CG Bool := do
     argVar f ys 1 rdx; let (b, k) ← addr rcx; asm (storeW w b k rdx); argVar f ys 2 rax; return true
+  if vecOps.contains op then
+    lowerVec f c op ys
+    return true
   match op with
   | "syscall6" => emitSyscall f ys; return true
   | "load8" => ld 8 | "load16" => ld 16 | "load32" => ld 32 | "load64" => ld 64
@@ -414,85 +489,6 @@ def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
       asm xgetbv
       asm (do shlI rdx 32; orRR rax rdx)
       asm (pop rdx)
-      return true
-  -- AVX2 / SSE vector intrinsics on explicit vector registers v0..v15 (ymm/xmm). Register
-  -- operands must be literals; the last argument is the token, returned unchanged.
-  | "vload" | "vload128" | "vstore" | "vstore128" | "vbcast32" | "vadd32" | "vadd64" | "vxor" | "vand"
-  | "vor" | "vandn" | "vshufb" | "vadd32m" | "vsrl32" | "vsll32" | "vsrl64" | "vsll64"
-  | "vaesenc" | "vaesenclast" | "vaesencm" | "vaesenclastm" | "vxor128m" | "vclmul"
-  | "vadd32x" | "vadd32xm" | "vshufbx" | "vsrl32x" | "vsll32x" | "vshufd" | "vpalignr" | "vunpacklo64" | "vunpackhi64"
-  | "vaesenc256" | "vaesenclast256" | "vaesenc256m" | "vaesenclast256m" | "vclmul256"
-  | "vload512" | "vstore512" | "vbcast32z" | "vbcast64z" | "vadd32z" | "vadd64z" | "vsub64z"
-  | "vxorz" | "vandz" | "vorz" | "vandnz" | "vshufbz" | "vpermq"
-  | "vsrl32z" | "vsll32z" | "vsrl64z" | "vsll64z" | "vmadd52lo" | "vmadd52hi"
-  | "vaesencz" | "vaesenclastz" | "vclmulz"
-  | "sha256rnds2" | "sha256rnds2m" | "sha256msg1" | "sha256msg2" | "sha256msg2m" => do
-      let k (i : Nat) : CG Nat := do
-        match ys[i]? with
-        | some (.var v) => match f.consts.get? v.idx with
-          | some n => if n < 16 then pure n else fail s!"{c}: vector register {n} out of range"
-          | none => fail s!"{c}: argument {i} must be a literal"
-        | _ => fail s!"{c}: argument {i} must be a literal"
-      let memArg (i : Nat) : CG (Reg × Int) := do
-        let (v, d) : Option VarId × Int := match ys[i]! with
-          | .var a => match f.addrs.get? a.idx with
-            | some (b, kk) => (some b, kk)
-            | none => (some a, 0)
-          | .erased => (none, 0)
-        match v with
-        | some b => match f.homes.get? b.idx with
-          | some r => return (r, d)
-          | none => do loadVar f rcx b; return (rcx, d)
-        | none => fail s!"{c}: bad address"
-      let tokI := ys.size - 1
-      match op with
-      | "vload" | "vload128" | "vbcast32" => do
-          let r ← k 0; let (b, d) ← memArg 1
-          asm (if op == "vbcast32" then vBcast32 r b d else vLoad (if op == "vload" then 1 else 0) r b d)
-      | "vstore" | "vstore128" => do
-          let r ← k 0; let (b, d) ← memArg 1
-          asm (vStore (if op == "vstore" then 1 else 0) r b d)
-      | "vadd32m" => do
-          let r ← k 0; let a ← k 1; let (b, d) ← memArg 2
-          asm (vRM 1 1 1 0xFE r a b d)
-      | "vaesencm" | "vaesenclastm" | "vxor128m" => do
-          let r ← k 0; let a ← k 1; let (b, d) ← memArg 2
-          asm (match op with
-            | "vaesencm" => vRM 2 1 0 0xDC r a b d
-            | "vaesenclastm" => vRM 2 1 0 0xDD r a b d
-            | _ => vRM 1 1 0 0xEF r a b d)
-      | "vaesenc" | "vaesenclast" => do
-          let r ← k 0; let a ← k 1; let b ← k 2
-          asm (vRRR 2 1 0 (if op == "vaesenc" then 0xDC else 0xDD) r a b)
-      | "vclmul" => do
-          let r ← k 0; let a ← k 1; let b ← k 2
-          let n ← match ys[3]! with
-            | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: imm must be a literal"
-            | _ => fail s!"{c}: imm must be a literal"
-          asm (do vRRR 3 1 0 0x44 r a b; byte (n % 256))
-      | "vsrl32" | "vsll32" | "vsrl64" | "vsll64" => do
-          let r ← k 0; let a ← k 1
-          let n ← match ys[2]! with
-            | .var v => match f.consts.get? v.idx with | some n => pure n | none => fail s!"{c}: shift must be a literal"
-            | _ => fail s!"{c}: shift must be a literal"
-          let (opc, ext) := match op with
-            | "vsrl32" => (0x72, 2) | "vsll32" => (0x72, 6) | "vsrl64" => (0x73, 2) | _ => (0x73, 6)
-          asm (vShiftI opc ext r a n)
-      | "vadd32x" | "vadd32xm" | "vshufbx" | "vsrl32x" | "vsll32x" | "vshufd" | "vpalignr" | "vunpacklo64" | "vunpackhi64"
-      | "vaesenc256" | "vaesenclast256" | "vaesenc256m" | "vaesenclast256m" | "vclmul256"
-      | "vload512" | "vstore512" | "vbcast32z" | "vbcast64z" | "vadd32z" | "vadd64z" | "vsub64z"
-      | "vxorz" | "vandz" | "vorz" | "vandnz" | "vshufbz" | "vpermq"
-      | "vsrl32z" | "vsll32z" | "vsrl64z" | "vsll64z" | "vmadd52lo" | "vmadd52hi"
-      | "vaesencz" | "vaesenclastz" | "vclmulz"
-      | "sha256rnds2" | "sha256rnds2m" | "sha256msg1" | "sha256msg2" | "sha256msg2m" => do
-          lowerSimdNew f c op ys k memArg
-      | _ => do
-          let r ← k 0; let a ← k 1; let b ← k 2
-          let (mm, opc) := match op with
-            | "vadd32" => (1, 0xFE) | "vadd64" => (1, 0xD4) | "vxor" => (1, 0xEF) | "vand" => (1, 0xDB)
-            | "vor" => (1, 0xEB) | "vandn" => (1, 0xDF) | _ => (2, 0x00)   -- vshufb
-          asm (vRRR mm 1 1 opc r a b)
-      argVar f ys tokI rax
       return true
   | "bswap32" => do argVar f ys 0 rax; asm (bswap32 rax); return true
   | "bswap64" => do argVar f ys 0 rax; asm (bswap64 rax); return true
