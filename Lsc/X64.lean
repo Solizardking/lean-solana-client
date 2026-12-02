@@ -117,11 +117,12 @@ def andRI := aluRI 4
 def subRI := aluRI 5
 def xorRI := aluRI 6
 def cmpRI := aluRI 7
-/-- zero-extend low `w` bits of rax in place -/
+/-- zero-extend low `w` bits of rax in place (movzx eax, al/ax: a 32-bit write zero-extends
+    to 64 bits, so REX.W is unnecessary) -/
 def truncRax (w : Nat) : AsmM Unit :=
   match w with
-  | 8  => bytes [0x48, 0x0F, 0xB6, 0xC0]
-  | 16 => bytes [0x48, 0x0F, 0xB7, 0xC0]
+  | 8  => bytes [0x0F, 0xB6, 0xC0]
+  | 16 => bytes [0x0F, 0xB7, 0xC0]
   | 32 => bytes [0x89, 0xC0]
   | _  => pure ()
 
@@ -131,7 +132,7 @@ def ccNE := 5
 def ccB := 2
 def ccBE := 6
 /-- rax := (flags cc) ? 1 : 0 -/
-def setccRax (cc : Nat) : AsmM Unit := bytes [0x0F, 0x90 + cc, 0xC0, 0x48, 0x0F, 0xB6, 0xC0]
+def setccRax (cc : Nat) : AsmM Unit := bytes [0x0F, 0x90 + cc, 0xC0, 0x0F, 0xB6, 0xC0]
 def jcc (cc : Nat) (l : Nat) : AsmM Unit := do bytes [0x0F, 0x80 + cc]; rel32To l
 def jmp (l : Nat) : AsmM Unit := do byte 0xE9; rel32To l
 def call (l : Nat) : AsmM Unit := do byte 0xE8; rel32To l

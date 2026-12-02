@@ -78,6 +78,16 @@ def storeVar (f : FnCtx) (v : VarId) (r : Reg := rax) : CG Unit :=
 
 def argVar (f : FnCtx) (ys : Array Arg) (i : Nat) (r : Reg) : CG Unit := loadArg f r ys[i]!
 
+/-- The register holding `v`: its allocated home if it has one (no code), else `scratch`
+    after loading it there. Used where the value is only read (base/src operands). -/
+def regVar (f : FnCtx) (scratch : Reg) (v : VarId) : CG Reg :=
+  match f.homes.get? v.idx with
+  | some r => pure r
+  | none => do asm (loadQ scratch rbp (loc f v)); pure scratch
+def regArg (f : FnCtx) (scratch : Reg) : Arg → CG Reg
+  | .var v => regVar f scratch v
+  | .erased => do asm (movRI scratch 1); pure scratch
+
 def widthOf (pfx : String) : Option Nat :=
   match pfx with
   | "UInt8" => some 8 | "UInt16" => some 16 | "UInt32" => some 32
@@ -535,7 +545,7 @@ def emitCtor (f : FnCtx) (i : CtorInfo) (ys : Array Arg) : CG Unit := do
   let hdr := 1 ||| (i.size <<< 48) ||| (i.cidx <<< 56)
   asm do movRI rcx hdr; storeQ rax 0 rcx
   for j in [0:ys.size] do
-    loadArg f rcx ys[j]!; asm (storeQ rax (8 + 8 * j) rcx)
+    let r ← regArg f rcx ys[j]!; asm (storeQ rax (8 + 8 * j) r)
 
 def lowerExpr (f : FnCtx) (ty : IRType) : IR.Expr → CG Unit
   | .lit (.num n) => do
@@ -564,11 +574,10 @@ def lowerExpr (f : FnCtx) (ty : IRType) : IR.Expr → CG Unit
   | .ctor i ys => emitCtor f i ys
   | .reuse _ i _ ys => emitCtor f i ys     -- no RC ⇒ never reuse in place, always fresh
   | .reset _ _ => asm (movRI rax 1)        -- "not exclusive" (box 0)
-  | .proj i x => do loadVar f rcx x; asm (loadQ rax rcx (8 + 8*i))
-  | .uproj i x => do loadVar f rcx x; asm (loadQ rax rcx (8 + 8*i))
+  | .proj i x | .uproj i x => do let b ← regVar f rcx x; asm (loadQ rax b (8 + 8*i))
   | .sproj n off x => do
       let some w := tyWidth ty | fail s!"sproj of type {format ty} unsupported"
-      loadVar f rcx x; asm (loadW w rax rcx (8 + 8*n + off))
+      let b ← regVar f rcx x; asm (loadW w rax b (8 + 8*n + off))
   | .box bty x => do
       match bty with
       | .uint8 | .uint16 | .uint32 => do loadVar f rax x; asm do shlI rax 1; orRI rax 1
@@ -593,7 +602,7 @@ def lowerExpr (f : FnCtx) (ty : IRType) : IR.Expr → CG Unit
       asm do leaRip rcx l; storeQ rax 8 rcx
       asm do movRI rcx (ar ||| (ys.size <<< 16)); storeQ rax 16 rcx
       for j in [0:ys.size] do
-        loadArg f rcx ys[j]!; asm (storeQ rax (24 + 8 * j) rcx)
+        let r ← regArg f rcx ys[j]!; asm (storeQ rax (24 + 8 * j) r)
   | .ap x ys => do
       -- apply(clo, n, a0..a(n-1)) : backend-emitted generic apply (under/exact/over-application)
       let l ← funLabel applyName
@@ -643,7 +652,15 @@ partial def emitBody (f : FnCtx) : FnBody → CG Unit
       parallelAssign f f.params ys; asm (jmp f.bodyLbl)
     else do
       lowerExpr f ty (.fap c ys); storeVar f x; asm (epilogueF f)
-  | .vdecl x ty e b => do lowerExpr f ty e; storeVar f x; emitBody f b
+  | .vdecl x ty e b => do
+      match e, f.homes.get? x.idx with
+      | .lit (.num n), some r =>   -- scalar/boxed literal straight into its home register
+        match ty with
+        | .object | .tobject | .tagged =>
+          if n < 2^62 then asm (movRI r (2*n+1)) else fail "big Nat literal unsupported"
+        | _ => asm (movRI r n)
+      | _, _ => do lowerExpr f ty e; storeVar f x
+      emitBody f b
   | .jdecl j xs v b => do
       let l ← asm newLabel
       modify fun s => { s with jps := s.jps.insert j.idx (l, xs) }
@@ -652,11 +669,13 @@ partial def emitBody (f : FnCtx) : FnBody → CG Unit
   | .jmp j ys => do
       let some (l, xs) := (← get).jps.get? j.idx | fail "unknown join point"
       parallelAssign f xs ys; asm (jmp l)
-  | .set x i y b => do loadVar f rcx x; loadArg f rdx y; asm (storeQ rcx (8+8*i) rdx); emitBody f b
-  | .uset x i y b => do loadVar f rcx x; loadVar f rdx y; asm (storeQ rcx (8+8*i) rdx); emitBody f b
+  | .set x i y b => do
+      let bx ← regVar f rcx x; let ry ← regArg f rdx y; asm (storeQ bx (8+8*i) ry); emitBody f b
+  | .uset x i y b => do
+      let bx ← regVar f rcx x; let ry ← regVar f rdx y; asm (storeQ bx (8+8*i) ry); emitBody f b
   | .sset x n off y ty b => do
       let some w := tyWidth ty | fail s!"sset of {format ty} unsupported"
-      loadVar f rcx x; loadVar f rdx y; asm (storeW w rcx (8+8*n+off) rdx); emitBody f b
+      let bx ← regVar f rcx x; let ry ← regVar f rdx y; asm (storeW w bx (8+8*n+off) ry); emitBody f b
   | .setTag x cidx b => do loadVar f rcx x; asm (do movRI rdx cidx; store8 rcx 7 rdx); emitBody f b
   | .inc _ _ _ _ b | .dec _ _ _ _ b | .del _ b => emitBody f b   -- no RC: arena lifetime
   | .ret a => do loadArg f rax a; asm (epilogueF f)
@@ -666,7 +685,7 @@ partial def emitBody (f : FnCtx) : FnBody → CG Unit
       match xty with
       | .object | .tobject | .tagged => asm do
           let tg ← newLabel; let dn ← newLabel
-          movRR rcx rax; andRI rcx 1; testRR rcx rcx; jcc ccNE tg
+          movRR rcx rax; andRI rcx 1; jcc ccNE tg   -- `and` sets ZF itself
           load8 rax rax 7; jmp dn
           bind tg; shrI rax 1; bind dn
       | _ => pure ()
@@ -676,7 +695,7 @@ partial def emitBody (f : FnCtx) : FnBody → CG Unit
         match a with
         | .ctor info b => do
             let l ← asm newLabel
-            asm do movRI rcx info.cidx; cmpRR rax rcx; jcc ccE l
+            asm do cmpRI rax info.cidx; jcc ccE l
             targets := targets.push (l, b)
         | .default b => dflt := some b
       match dflt with
