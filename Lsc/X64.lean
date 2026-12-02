@@ -138,8 +138,6 @@ def call (l : Nat) : AsmM Unit := do byte 0xE8; rel32To l
 def ret : AsmM Unit := byte 0xC3
 /-- call *r -/
 def callR (r : Reg) : AsmM Unit := bytes [rex false 0 0 r, 0xFF, modrm 3 2 r]
-def ccA := 7
-def ccO := 0
 def rorI32 (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex false 0 0 dst, 0xC1, modrm 3 1 dst, n]
 def rorI64 (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex true 0 0 dst, 0xC1, modrm 3 1 dst, n]
 def rorCl32 (dst : Reg) : AsmM Unit := bytes [rex false 0 0 dst, 0xD3, modrm 3 1 dst]

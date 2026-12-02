@@ -18,8 +18,6 @@ structure FnCtx where
   bodyLbl  : Nat
   /-- var idx → register (linear scan); absent ⇒ stack slot -/
   homes    : Std.HashMap Nat Nat := {}
-  /-- registers this function uses (saved/restored: callee-saved ABI) -/
-  used     : Array Nat := #[]
   /-- registers saved in the prologue / restored in every epilogue -/
   saved    : Array Nat := #[]
   /-- rbp displacement of the callee-save area / syscall-save area -/
@@ -236,25 +234,26 @@ def lowerArray (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
 
 def sysRegs : Array Reg := #[rdi, rsi, rdx, r10, r8, r9]
 
-/-- Generic syscall: `vals[i]` leaves syscall arg i in rax. Allocated registers that the syscall
-    ABI overwrites (rdi rsi r8 r9 r10) are saved to the frame and restored; rax = result. -/
-def emitSyscallWith (f : FnCtx) (nr : Nat) (vals : Array (CG Unit)) : CG Unit := do
+/-- Allocated registers that the syscall ABI overwrites (rdi rsi r8 r9 r10) are saved to the
+    frame around `k` and restored after it. -/
+def withSysSave (f : FnCtx) (k : CG Unit) : CG Unit := do
   let clob := Lsc.RA.allocatable.filter (fun r => sysRegs.contains r)
   for r in clob do asm (storeQ rbp (f.sysBase - 8 * (r : Int)) r)
+  k
+  for r in clob do asm (loadQ r rbp (f.sysBase - 8 * (r : Int)))
+
+/-- Generic syscall: `vals[i]` leaves syscall arg i in rax; rax = result. -/
+def emitSyscallWith (f : FnCtx) (nr : Nat) (vals : Array (CG Unit)) : CG Unit := withSysSave f do
   for v in vals do v; asm (push rax)
   for i in (List.range vals.size).reverse do asm (pop sysRegs[i]!)
   asm do movRI rax nr; syscall
-  for r in clob do asm (loadQ r rbp (f.sysBase - 8 * (r : Int)))
 
-def emitSyscall (f : FnCtx) (ys : Array Arg) : CG Unit := do
-  -- syscall6 n a1..a6 w : number may be dynamic
-  let clob := Lsc.RA.allocatable.filter (fun r => sysRegs.contains r)
-  for r in clob do asm (storeQ rbp (f.sysBase - 8 * (r : Int)) r)
+/-- syscall6 n a1..a6 w : the number may be dynamic. -/
+def emitSyscall (f : FnCtx) (ys : Array Arg) : CG Unit := withSysSave f do
   for i in [1:7] do argVar f ys i rax; asm (push rax)
   argVar f ys 0 rax; asm (movRR r11 rax)
   for i in (List.range 6).reverse do asm (pop sysRegs[i]!)
   asm do movRR rax r11; syscall
-  for r in clob do asm (loadQ r rbp (f.sysBase - 8 * (r : Int)))
 
 /- Lowering for the SIMD2 intrinsic families (xmm forms, VAES/VPCLMUL 256, AVX-512 EVEX,
    SHA-NI), split out of `lowerIntrinsic` so its match stays small enough to elaborate.
@@ -696,15 +695,6 @@ partial def maxVarBody : FnBody → Nat
   | .ret _ | .jmp .. | .unreachable => 0
   | b => maxVarBody b.body
 
-partial def hasSyscall : FnBody → Bool
-  | .vdecl _ _ (.fap c _) b =>
-    [`LSC.syscall6, `LSC.futexWait, `LSC.futexWake, `LSC.writeStr].contains c || hasSyscall b
-  | .vdecl _ _ _ b => hasSyscall b
-  | .jdecl _ _ v b => hasSyscall v || hasSyscall b
-  | .case _ _ _ alts => alts.any (fun a => hasSyscall a.body)
-  | .ret _ | .jmp .. | .unreachable => false
-  | b => hasSyscall b.body
-
 /-- Generic closure application, emitted by the backend (the analogue of lean_apply_n).
     Stack: [rbp+16]=closure, [rbp+24]=n, [rbp+32+8i]=arg i. Uses rbx r12-r15 (saved). -/
 def emitApply : CG Unit := do
@@ -775,26 +765,21 @@ def emitFn (n : Name) : CG Unit := do
   let l ← funLabel n
   let bl ← asm newLabel
   let homes := if (← get).useRA then Lsc.RA.allocate n xs body else {}
-  let used0 := Lsc.RA.allocatable.filter (fun r => homes.toList.any (·.2 == r))
-  -- syscall argument setup overwrites rdi rsi r8 r9 r10: those are callee-saved in our ABI,
-  -- so a function containing a syscall must preserve them for its caller too.
-  -- (syscall sites save/restore every allocatable register the syscall ABI overwrites, so a
-  --  function only needs to preserve the registers it allocates)
-  let saveSet := used0
+  -- callee-saved ABI: a function preserves exactly the registers it allocates (syscall sites
+  -- save/restore the allocatable registers the syscall ABI overwrites themselves; withSysSave)
+  let saveSet := Lsc.RA.allocatable.filter (fun r => homes.toList.any (·.2 == r))
   let mv := maxVarBody body + xs.foldl (fun m p => max m p.x.idx) 0 + 1
   let saveBase : Int := -8 * (mv : Int)            -- slots for r = 0..15 below var slots
   let sysBase : Int := saveBase - 8 * 16
   let frame := ((mv + 34) * 8 + 15) / 16 * 16
   let (consts, addrs) := Lsc.RA.scanDefs body
-  let f : FnCtx := { name := n, params := xs, bodyLbl := bl, homes, used := used0, saved := saveSet, saveBase, sysBase, consts, addrs }
+  let f : FnCtx := { name := n, params := xs, bodyLbl := bl, homes, saved := saveSet, saveBase, sysBase, consts, addrs }
   asm do bind l; push rbp; movRR rbp rsp; subRI rsp frame
   for r in saveSet do asm (storeQ rbp (saveBase - 8 * (r : Int)) r)
   for k in [0:xs.size] do
     if let some r := homes.get? xs[k]!.x.idx then asm (loadQ r rbp (16 + 8 * (k : Int)))
   asm (bind bl)
   emitBody f body
-
-def leStr (n w : Nat) : List UInt8 := (List.range w).map fun i => ((n >>> (8*i)) % 256).toUInt8
 
 /-- Returns (text image, symbols). The image is followed by a page-aligned RW bss of `globalsSize`. -/
 def compileProgram (decls : Array Decl) (hdr : Nat) (useRA : Bool := true) : Except String (ByteArray × Array (Nat × Name)) := do

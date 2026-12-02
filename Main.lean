@@ -40,7 +40,7 @@ where
     | .ok (img, syms) =>
       IO.FS.writeBinFile out (Lsc.Elf.mkExec img)
       IO.FS.writeFile (out ++ ".map") (String.join (syms.toList.map fun (o, n) =>
-        s!"{(Nat.toDigits 16 (Lsc.Elf.baseAddr + Lsc.Elf.hdrSize + o)).asString} {n}\n"))
+        s!"{String.ofList (Nat.toDigits 16 (Lsc.Elf.baseAddr + Lsc.Elf.hdrSize + o))} {n}\n"))
       IO.Process.run { cmd := "chmod", args := #["+x", out] } |> discard
       IO.println s!"lsc: wrote {out} ({img.size + Lsc.Elf.hdrSize} bytes, {decls.size} IR decls in module)"
       return 0
