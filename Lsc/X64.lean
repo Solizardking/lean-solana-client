@@ -25,6 +25,10 @@ structure AsmState where
   labels : Std.HashMap Nat Nat := {}
   /-- (position of rel32 field, target label) ; rel computed from end of field -/
   fixups : Array (Nat × Nat) := #[]
+  /-- (code position, var id): rax is known to hold that var exactly at this position -/
+  raxHolds : Option (Nat × Nat) := none
+  /-- position of the most recent `bind` (a jump target: nothing is known about rax there) -/
+  lastBind : Option Nat := none
 
 abbrev AsmM := StateT AsmState (Except String)
 
@@ -40,7 +44,7 @@ def pos : AsmM Nat := return (← get).code.size
 def newLabel : AsmM Nat := modifyGet fun s => (s.nextLabel, { s with nextLabel := s.nextLabel + 1 })
 def bind (l : Nat) : AsmM Unit := do
   let p ← pos
-  modify fun s => { s with labels := s.labels.insert l p }
+  modify fun s => { s with labels := s.labels.insert l p, lastBind := some p }
 def rel32To (l : Nat) : AsmM Unit := do
   let p ← pos
   modify fun s => { s with fixups := s.fixups.push (p, l) }
@@ -116,7 +120,9 @@ def orRI  := aluRI 1
 def andRI := aluRI 4
 def subRI := aluRI 5
 def xorRI := aluRI 6
-def cmpRI := aluRI 7
+/-- cmp r, 0 is emitted as test r, r: same ZF/SF/PF/CF(=0)/OF(=0); only AF (never read) differs. -/
+def cmpRI (dst : Reg) (imm : Int) : AsmM Unit :=
+  if imm == 0 then bytes [rex true dst 0 dst, 0x85, modrm 3 dst dst] else aluRI 7 dst imm
 /-- zero-extend low `w` bits of rax in place (movzx eax, al/ax: a 32-bit write zero-extends
     to 64 bits, so REX.W is unnecessary) -/
 def truncRax (w : Nat) : AsmM Unit :=

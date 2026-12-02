@@ -64,17 +64,26 @@ def loc (f : FnCtx) (v : VarId) : Int :=
   | some k => 16 + 8 * (k : Int)
   | none   => -8 * (v.idx : Int)
 
-def loadVar (f : FnCtx) (r : Reg) (v : VarId) : CG Unit :=
+/-- True when rax already holds `v` here: the previous instruction was `storeVar v` from rax and
+    no label is bound at this position (so straight-line fallthrough is the only way in). -/
+def raxHolds (v : VarId) : CG Bool := do
+  let a := (← get).asm
+  return a.raxHolds == some (a.code.size, v.idx) && a.lastBind != some a.code.size
+
+def loadVar (f : FnCtx) (r : Reg) (v : VarId) : CG Unit := do
+  if r == rax && (← raxHolds v) then return
   match f.homes.get? v.idx with
   | some s => if s == r then pure () else asm (movRR r s)
   | none => asm (loadQ r rbp (loc f v))
 def loadArg (f : FnCtx) (r : Reg) : Arg → CG Unit
   | .var v => loadVar f r v
   | .erased => asm (movRI r 1)
-def storeVar (f : FnCtx) (v : VarId) (r : Reg := rax) : CG Unit :=
+def storeVar (f : FnCtx) (v : VarId) (r : Reg := rax) : CG Unit := do
   match f.homes.get? v.idx with
   | some s => if s == r then pure () else asm (movRR s r)
   | none => asm (storeQ rbp (loc f v) r)
+  if r == rax then
+    modify fun st => { st with asm := { st.asm with raxHolds := some (st.asm.code.size, v.idx) } }
 
 def argVar (f : FnCtx) (ys : Array Arg) (i : Nat) (r : Reg) : CG Unit := loadArg f r ys[i]!
 
