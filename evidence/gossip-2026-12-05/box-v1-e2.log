@@ -1,0 +1,21 @@
+entrypoint source: cmdline ip=
+gossip-client v1 cluster=mainnet-beta entrypoint=67.213.115.9:8001 bind-port=47544 advertised=0.0.0.0:47544
+id=592cf27ac482e2e2f42f7e0b02e1f31e486895aee94a1e70e3a35255956b7639
+t=5s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=2 pullresp=0 lastverified_age=never
+t=10s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=4 pullresp=0 lastverified_age=never
+t=15s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=6 pullresp=0 lastverified_age=never
+t=20s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=7 pullresp=0 lastverified_age=never
+t=25s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=9 pullresp=0 lastverified_age=never
+t=30s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=11 pullresp=0 lastverified_age=never
+t=35s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=12 pullresp=0 lastverified_age=never
+t=40s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=14 pullresp=0 lastverified_age=never
+t=45s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=16 pullresp=0 lastverified_age=never
+t=50s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=17 pullresp=0 lastverified_age=never
+t=55s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=19 pullresp=0 lastverified_age=never
+t=60s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=21 pullresp=0 lastverified_age=never
+t=65s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=22 pullresp=0 lastverified_age=never
+t=70s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=24 pullresp=0 lastverified_age=never
+t=75s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=26 pullresp=0 lastverified_age=never
+t=80s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=27 pullresp=0 lastverified_age=never
+t=85s nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=29 pullresp=0 lastverified_age=never
+SUMMARY nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=30 pullresp=0 lastverified_age=never

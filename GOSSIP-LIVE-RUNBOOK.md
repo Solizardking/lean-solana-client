@@ -103,3 +103,23 @@ and signed-ContactInfo path exercised) — its full Ping/Pong/PullResponse
 exchange is expected to pass on an unrestricted host and is part of the
 Fly run's job to demonstrate. Do not report the peer test as passed
 until it has run green somewhere unconnected UDP actually flows.
+
+## Update 2026-12-05: protocol fixes, bind=, capture tooling
+
+- The v1 PullRequest was rejected by mainnet (Agave v4.4.2) before any Ping
+  for three independent reasons: a missing BitVec Option tag and bit length
+  in the bloom, `mask_bits=0` (the floor is 6), and `shred_version=0`
+  (mainnet is 50093). All three are fixed. See deploy/README.md for sources.
+- New flags: `shred=N` (default mainnet 50093 / devnet 7016) and
+  `bind=A.B.C.D`. On Fly, bind the `fly-global-services` address, or UDP
+  leaves via the regional NAT and the gate's Pong comes from the wrong IP.
+  This is what sank the 11-28 run.
+- `deploy/gossip_capture.py` runs the client, tees stdout and timestamps the
+  four milestones into `evidence/live/evidence-<utc>.json`.
+  `deploy/fly/` (fly.toml + from-source Dockerfile) and
+  `deploy/hetzner/cloud-init.yaml` are the two launch paths.
+- Sandbox note: the 2026-12-05 build box allows unconnected UDP `sendto`
+  (the probe prints 8). `advertised_peer.py` passes there, with the new
+  Agave-layout checks. The box sits behind a symmetric NAT (STUN shows a
+  different public IP and port per socket), so live reachability still
+  needs a 1:1 public-IP host.

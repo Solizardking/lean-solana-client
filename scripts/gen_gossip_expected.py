@@ -50,11 +50,28 @@ assert len(rfc_pk) == 32 and len(rfc_sig) == 64
 # Pong hash for an all-zero token: SHA-256("SOLANA_PING_PONG" || 0^32).
 pong_hash0 = hashlib.sha256(b"SOLANA_PING_PONG" + bytes(32)).digest()
 
+# PullRequest prefix (everything before the signature) for keys 0..7,
+# partition 5, built field by field from Agave's CrdsFilter/Bloom/BitVec
+# layout (bv BitVec = Option<Box<[u64]>> + u64 bit length; mask_bits floor 6).
+pull_prefix = b"".join([
+    (0).to_bytes(4, "little"),                          # Protocol::PullRequest
+    (8).to_bytes(8, "little"),                          # keys len
+    b"".join(k.to_bytes(8, "little") for k in range(8)),
+    bytes([1]),                                         # BitVec bits: Some
+    (22).to_bytes(8, "little"), bytes(22 * 8),          # 22 zero words
+    (1408).to_bytes(8, "little"),                       # BitVec len (bits)
+    (0).to_bytes(8, "little"),                          # num_bits_set
+    ((5 << 58) | (2**64 - 1 >> 6)).to_bytes(8, "little"),  # mask, partition 5
+    (6).to_bytes(4, "little"),                          # mask_bits
+])
+assert len(pull_prefix) == 289, len(pull_prefix)
+
 ARRAYS = {
     "ciData": ci,
     "rfcPk": rfc_pk,
     "rfcSig": rfc_sig,
     "pongHash0": pong_hash0,
+    "pullPrefix": pull_prefix,
 }
 
 out = []

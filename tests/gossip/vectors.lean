@@ -65,7 +65,7 @@ def lsc_main (w : UInt64) : UInt64 :=
   let w := report "ci-verify"
     (if ver == 1 && nds == 1 && gip == 0x01020304 && gport == 8001 then 1 else 0) gport
 
-  -- T4: pull-layout (fixed bloom keys 0..7, wallclock 1, port 8001)
+  -- T4: pull-layout (fixed bloom keys 0..7, wallclock 1, port 8001, shred 50093, partition 5)
   let w := store64 (aux + 112) 0 w
   let w := store64 (aux + 120) 1 w
   let w := store64 (aux + 128) 2 w
@@ -74,17 +74,20 @@ def lsc_main (w : UInt64) : UInt64 :=
   let w := store64 (aux + 152) 5 w
   let w := store64 (aux + 160) 6 w
   let w := store64 (aux + 168) 7 w
-  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb 1 2 0x01020304 8001 w
-  let s0 := load32 snd len
-  let s1 := load64 (snd + 4) s0
-  let s2 := load64 (snd + 36) s1                -- bloom key #3
-  let s3 := load64 (snd + 76) s2                -- bits length
-  let s4 := load64 (snd + 260) s3               -- num_bits_set
-  let s5 := load64 (snd + 268) s4               -- mask
-  let s6 := load32 (snd + 276) s5               -- mask_bits
-  let s7 := load32 (snd + 344) s6               -- caller CrdsData variant
-  let layoutOk := if len == 421 && s0 == 0 && s1 == 8 && s2 == 3 && s3 == 22
-      && s4 == 0 && s5 == 0xFFFFFFFFFFFFFFFF && s6 == 0 && s7 == 11 then 1 else 0
+  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb 1 2 50093 5 0x01020304 8001 w
+  -- bytes 0..289 (everything before the signature) must equal the
+  -- independently constructed prefix from scripts/gen_gossip_expected.py
+  let w := GE.put_pullPrefix (aux + 1552) len
+  let pre := Wire.cmpBytes snd (aux + 1552) 289 w
+  let s0 := load32 snd pre
+  let s1 := load8 (snd + 76) s0                 -- BitVec Option tag
+  let s2 := load64 (snd + 261) s1               -- BitVec bit length
+  let s3 := load32 (snd + 285) s2               -- mask_bits
+  let s4 := load64 (snd + 277) s3               -- mask (partition 5)
+  let s5 := load16 (snd + 398) s4               -- caller shred_version
+  let s7 := load32 (snd + 353) s5               -- caller CrdsData variant
+  let layoutOk := if len == 430 && pre == 1 && s0 == 0 && s1 == 1 && s2 == 1408 && s3 == 6
+      && s4 == 0x17FFFFFFFFFFFFFF && s5 == 50093 && s7 == 11 then 1 else 0
   let w := Net.zeroBytes st 1024 s7
   let w := Wire.processPacket st snd len vb nod 0 (aux + 4096) (aux + 0) (aux + 48) (aux + 80) w
   let rcd := Wire.getC st 32 w

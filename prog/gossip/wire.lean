@@ -15,13 +15,24 @@
 --   * Ping { from, token: [u8;32], signature } signs the 32 token bytes.
 --     Pong { from, hash, signature } where hash = SHA-256("SOLANA_PING_PONG"
 --     ‖ token) and the signature signs the 32 hash bytes.
---   * CrdsFilter { filter: Bloom { keys: Vec<u64>, bits: Vec<u64>,
---     num_bits_set: u64 }, mask: u64, mask_bits: u32 }. A filter whose bloom
---     has keys but all-zero bits matches nothing the sender has that we lack
---     only if `contains` runs over zero keys it would vacuously pass -- so we
---     always send 8 random keys and a zeroed bit vector: contains() = false
---     for every hash, i.e. "send me everything", and mask = !0 / mask_bits = 0
---     passes the mask test for all hashes.
+--   * CrdsFilter { filter: Bloom { keys: Vec<u64>, bits: BitVec<u64>,
+--     num_bits_set: u64 }, mask: u64, mask_bits: u32 }. bv's BitVec
+--     serializes as Option<Box<[u64]>> (u8 tag, then u64 word count + words
+--     when Some) followed by its bit length u64 -- the v1 encoder omitted the
+--     tag and the bit length, so every PullRequest it sent failed to
+--     deserialize on Agave/Firedancer (wincode bv.rs; Firedancer
+--     deser_bitvec_u64). We send 8 random keys and a zeroed 1408-bit vector:
+--     contains() = false for every hash, i.e. "send me everything" for the
+--     mask partition.
+--   * Agave >= v4.x (mainnet runs v4.4.2) rejects filters with mask_bits <
+--     MIN_PULL_REQUEST_MASK_BITS (= 6) at sanitize time, so the client sends
+--     mask_bits = 6 and rotates the 64 partitions:
+--     mask = (idx << 58) | (!0 >> 6), idx = 0..63.
+--   * Agave drops a PullRequest whose caller ContactInfo shred_version !=
+--     the cluster's (check_pull_request_shred_version) before any
+--     verify_gossip_addr Ping, so the advertised ContactInfo must carry the
+--     cluster shred version (mainnet-beta 50093, devnet 7016 as reported by
+--     the entrypoints' ip_echo on 2026-12-05; override with shred=N).
 --
 -- State block (1024-byte ByteArray, all u64 cells unless noted):
 --   0 curPos   8 curEnd   16 curErr   24 nodes   32 records   40 verified
@@ -497,8 +508,12 @@ def processPacket (st buf len vbuf nodes sock sendBuf sa seed pk w : UInt64) : U
   let w := if tag == 0 then
       let klen := rdLen st buf 65536 tag             -- PullRequest: skip filter
       let w := rdSkip st (8 * klen) klen
-      let blen := rdLen st buf 65536 w
-      let w := rdSkip st (8 * blen) blen
+      let hb := rdU8 st buf w                        -- BitVec Option tag
+      let w := if hb == 1 then
+          let blen := rdLen st buf 65536 hb
+          rdSkip st (8 * blen) blen
+        else if hb == 0 then hb else setErr st hb
+      let w := rdSkip st 8 w                         -- BitVec bit length
       let w := rdSkip st 8 w                         -- num_bits_set
       let w := rdSkip st 8 w                         -- mask
       let w := rdSkip st 4 w                         -- mask_bits
@@ -544,20 +559,27 @@ def buildCIData (buf p pk wc outset shred vmaj vmin vpatch vcommit vfeat vclient
 
 /-- full PullRequest message at buf+0, signed with (seed, pk).
     rnd points at >= 64 bytes of randomness for the bloom keys.
-    Advertise (myIp, myPort) as our gossip address. Returns total length. -/
-def buildPull (buf rnd seed pk vbuf wc outset myIp myPort w : UInt64) : UInt64 :=
+    Advertise (myIp, myPort) as our gossip address with the given cluster
+    shred version; maskIdx (mod 64) selects the mask_bits = 6 partition.
+    Layout: tag 0..4, keys 4..76, BitVec 76..269 (Some 76, words 77,
+    bits 85..261, bit length 261), num_bits_set 269, mask 277, mask_bits
+    285, signature 289..353, caller CrdsData 353.. Returns total length. -/
+def buildPull (buf rnd seed pk vbuf wc outset shred maskIdx myIp myPort w : UInt64) : UInt64 :=
   let p := wrU32 buf 0 0 w                           -- Protocol::PullRequest
   let p := wrU64 buf p 8 p                           -- bloom keys: 8
   let p := wrBytes buf p rnd 64 p
-  let p := wrU64 buf p 22 p                          -- bloom bits: 22 words = 1408 bits
+  let p := wrU8 buf p 1 p                            -- BitVec bits: Some
+  let p := wrU64 buf p 22 p                          -- 22 u64 words
   let p := wrZeros buf p 176 p
+  let p := wrU64 buf p 1408 p                        -- BitVec len = 1408 bits
   let p := wrU64 buf p 0 p                           -- num_bits_set
-  let p := wrU64 buf p 0xFFFFFFFFFFFFFFFF p          -- mask = !0
-  let p := wrU32 buf p 0 p                           -- mask_bits = 0
+  let mask := ((maskIdx &&& 63) <<< 58) ||| 0x03FFFFFFFFFFFFFF   -- low 58 bits = !0 >> 6
+  let p := wrU64 buf p mask p                        -- partition mask
+  let p := wrU32 buf p 6 p                           -- mask_bits = 6 (Agave floor)
   let sigPos := p
   let p := wrZeros buf p 64 p                        -- signature placeholder
   let dataStart := p
-  let p := buildCIData buf p pk wc outset 0 2 3 0 0 0 0 myIp myPort p
+  let p := buildCIData buf p pk wc outset shred 2 3 0 0 0 0 myIp myPort p
   let w := Ed.sign seed pk (buf + dataStart) (p - dataStart) (buf + sigPos) vbuf p
   after w p
 

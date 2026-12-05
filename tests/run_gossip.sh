@@ -1,13 +1,15 @@
 #!/usr/bin/env bash
 # Gossip client: wire-format vectors (hand-computed bytes, RFC 8032, pong
 # hash), the UDP syscall probe, and the two-socket loopback exchange.
-# NOTE: this sandbox's seccomp profile returns EPERM for unconnected
-# sendto/sendmsg; the client therefore uses connect()ed UDP sockets, which
-# the probe and loopback exercise for real. Live-cluster runs need outbound
-# UDP return traffic, which this VM does not have (see PHASE3-GOSSIP.md).
+# NOTE: the original dev sandbox's seccomp profile returned EPERM for
+# unconnected sendto/sendmsg (the probe prints -1 there, 8 on an
+# unrestricted host). Live-cluster reachability needs a host whose public
+# IPv4 is 1:1 with the UDP socket -- see deploy/README.md.
 set -u; cd "$(dirname "$0")/.."; L=./.lake/build/bin/lsc; fail=0
 export PATH="$HOME/.elan/bin:$PATH"   # lsc shells out to `lean`
 mkdir -p out
+# never report on a stale binary from an earlier build
+rm -f out/gossip_vectors out/udp_probe out/gossip
 CRYPTO="prog/pp_lib.lean prog/crypto/util.lean prog/crypto/sha2_compress.lean prog/crypto/sha256ni.lean prog/crypto/sha2.lean prog/crypto/ed25519_gen.lean prog/crypto/ed25519.lean"
 GOSSIP="prog/gossip/strdata.lean prog/gossip/net.lean prog/gossip/wire.lean"
 
