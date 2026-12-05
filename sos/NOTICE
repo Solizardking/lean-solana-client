@@ -1,0 +1,6 @@
+Lean Solana Kit
+Copyright 2026 MidTermDev and contributors
+
+This product is built with lean-svm (https://github.com/aeyakovenko/lean-svm), the Lean 4 to Solana sBPF
+compiler by Anatoly Yakovenko, licensed under the Apache License 2.0, and its program
+LeanAmm/Program.lean is derived from lean-svm's Examples/Amm.lean.
