@@ -1,0 +1,14 @@
+[package]
+name = "p-agent-registry"
+version = "0.1.0"
+edition = "2021"
+description = "Pinocchio p-agent registry: register an agent and bind a token once"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "lib"]
+path = "src/lib.rs"
+
+[dependencies]
+pinocchio = "=0.9.3"

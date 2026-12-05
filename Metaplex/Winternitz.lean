@@ -142,4 +142,33 @@ def fundSigOther : List Nat := signKey keyFund (moveDigits 5 fundDest)
 /-- 64-byte blob, the size of an Ed25519 signature. Not a Winternitz chain sig. -/
 def ed25519SigShape : List Nat := List.replicate 64 1
 
+def fundThenAction : Except PqErr PqAgent :=
+  match moveFunds startAgent (toPublic keyFund) fundSig fundAmount fundDest with
+  | .error e => .error e
+  | .ok a => performAction a (toPublic keyAct) actSig actionId
+
+def replayFund : Except PqErr PqAgent :=
+  match moveFunds startAgent (toPublic keyFund) fundSig fundAmount fundDest with
+  | .error e => .error e
+  | .ok a => moveFunds a (toPublic keyFund) fundSig fundAmount fundDest
+
+def secondFundMessage : Except PqErr PqAgent :=
+  match moveFunds startAgent (toPublic keyFund) fundSig fundAmount fundDest with
+  | .error e => .error e
+  | .ok a => moveFunds a (toPublic keyFund) fundSigOther 5 fundDest
+
+def onceThenAgain : Except PqErr PqAgent :=
+  match performAction startAgent (toPublic keyOnce) onceSig onceAction with
+  | .error e => .error e
+  | .ok a => performAction a (toPublic keyOnce) onceSigNext onceActionNext
+
+def freshOnce : Except PqErr PqAgent :=
+  performAction startAgent (toPublic keyOnce) onceSig onceAction
+
+def ed25519Rejected : Except PqErr PqAgent :=
+  moveFunds startAgent (toPublic keyFund) ed25519SigShape fundAmount fundDest
+
+def badSigRejected : Except PqErr PqAgent :=
+  moveFunds startAgent (toPublic keyFund) [0, 0, 0, 0, 0] fundAmount fundDest
+
 end Metaplex.Winternitz

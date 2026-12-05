@@ -15,6 +15,8 @@ COPY Lsc Lsc
 COPY Poc Poc
 RUN lake build lsc
 COPY prog prog
+# lsc build wraps every program in rt/Intrinsics.lean and rt/Runtime.lean
+COPY rt rt
 COPY scripts/gen_gossip_strdata.py scripts/gen_gossip_expected.py scripts/
 COPY tests tests
 # builds out/gossip_vectors, out/udp_probe, out/gossip and fails the image on any FAIL

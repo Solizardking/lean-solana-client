@@ -17,6 +17,20 @@ namespace Metaplex.Registry
 
 abbrev Addr := List Nat
 
+/-- Lean 4.36's `Except` has no `DecidableEq`. The registry proofs compare
+    concrete `Except` results with `decide`. -/
+instance instDecidableEqExcept {ε α : Type} [DecidableEq ε] [DecidableEq α] :
+    DecidableEq (Except ε α) := fun a b =>
+  match a, b with
+  | .error x, .error y =>
+    if h : x = y then isTrue (h ▸ rfl)
+    else isFalse (fun h' => by cases h'; exact h rfl)
+  | .ok x, .ok y =>
+    if h : x = y then isTrue (h ▸ rfl)
+    else isFalse (fun h' => by cases h'; exact h rfl)
+  | .error _, .ok _ => isFalse (fun h => by cases h)
+  | .ok _, .error _ => isFalse (fun h => by cases h)
+
 inductive RErr where
   | duplicateIdentity
   | duplicateExecutive
@@ -147,5 +161,68 @@ def bindDemoMint : Addr := List.replicate 32 0xB2
 def bindDemoOwner : Addr := List.replicate 32 0x11
 
 def demoExec : Addr := List.replicate 32 0xE1
+
+def demoAsset : Addr := List.replicate 32 0xD1
+def demoOwner : Addr := List.replicate 32 0x11
+def demoMint : Addr := List.replicate 32 0xD2
+def demoMintOther : Addr := List.replicate 32 0xD3
+
+def pTokenRegistered : Except RErr RegState :=
+  registerPTokenAgent RegState.empty
+
+def secondSetOnDemo : Except RErr RegState :=
+  match registerAgent RegState.empty demoAsset demoOwner with
+  | .error e => .error e
+  | .ok s =>
+    match setToken s demoAsset demoMint with
+    | .error e => .error e
+    | .ok s => setToken s demoAsset demoMintOther
+
+def unsetOnEmptyToken : Except RErr RegState :=
+  match registerPTokenAgent RegState.empty with
+  | .error e => .error e
+  | .ok s => unsetToken s pTokenAsset
+
+def unsetAfterSet : Except RErr RegState :=
+  match registerAgent RegState.empty demoAsset demoOwner with
+  | .error e => .error e
+  | .ok s =>
+    match setToken s demoAsset demoMint with
+    | .error e => .error e
+    | .ok s => unsetToken s demoAsset
+
+def secondExecutive : Except RErr RegState :=
+  match registerExecutive RegState.empty demoExec with
+  | .error e => .error e
+  | .ok s => registerExecutive s demoExec
+
+/-- Delegate, execute once, revoke, then execute again. The inner result is the later execute. -/
+def executeAfterRevoke : Except RErr (Except RErr Unit) :=
+  match registerAgent RegState.empty demoAsset demoOwner with
+  | .error e => .error e
+  | .ok s =>
+    match registerExecutive s demoExec with
+    | .error e => .error e
+    | .ok s =>
+      match delegateExec s demoAsset demoExec demoOwner with
+      | .error e => .error e
+      | .ok s =>
+        match executeAs s demoAsset demoExec with
+        | .error e => .error e
+        | .ok _ =>
+          match revokeExec s demoAsset demoExec demoOwner with
+          | .error e => .error e
+          | .ok s => .ok (executeAs s demoAsset demoExec)
+
+def delegateThenExecute : Except RErr Unit :=
+  match registerAgent RegState.empty demoAsset demoOwner with
+  | .error e => .error e
+  | .ok s =>
+    match registerExecutive s demoExec with
+    | .error e => .error e
+    | .ok s =>
+      match delegateExec s demoAsset demoExec demoOwner with
+      | .error e => .error e
+      | .ok s => executeAs s demoAsset demoExec
 
 end Metaplex.Registry
