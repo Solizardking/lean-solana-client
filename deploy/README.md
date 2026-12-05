@@ -5,6 +5,20 @@ gossip client: inbound packet, gate Ping answered, PullResponse, verified
 record. Everything here is read-only network participation with a
 throwaway per-run identity. It touches no wallet and holds no secrets.
 
+
+## New Fly org (8 Bit)
+
+The live-test app in the new org is `musebook-gossip` (`deploy/fly/fly.toml`).
+Its dedicated IPv4 is `149.248.200.130`. Set it with
+`fly secrets set ADVERT_IP=149.248.200.130` (or uncomment it in fly.toml)
+before a deploy. The 2026-11-28 app `lean-gossip` (org "dev", IP
+`137.66.37.133`) is the old copy; leave it running until the new capture
+proves reachability, then stop it and release that IP after approval.
+
+Do not change `gossip.clawdcompute.us` until that proof is in and the cutover
+is approved.
+
+
 ## What changed on 2026-12-05 and why the earlier runs could never pass
 
 Mainnet runs Agave **v4.4.2** (`getVersion`, 2026-12-05). Reading that tag's

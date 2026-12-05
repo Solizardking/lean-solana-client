@@ -1,6 +1,6 @@
 # Fly app for the live gossip capture (GOSSIP-LIVE-RUNBOOK.md, deploy/README.md).
 # Deploy from the repo root:  fly deploy . --config deploy/fly/fly.toml
-app = "lean-gossip"            # the 2026-11-28 app; change if you create a new one
+app = "musebook-gossip"        # new 8 Bit org; lean-gossip was the 2026-11-28 app
 primary_region = "iad"
 
 [build]
@@ -15,7 +15,8 @@ primary_region = "iad"
                                # bound 0.0.0.0 and egressed via the regional NAT)
   # ADVERT_IP is the dedicated IPv4 from `fly ips allocate-v4`; set it with
   # `fly secrets set ADVERT_IP=<ip>` or uncomment here before deploying.
-  # ADVERT_IP = "137.66.37.133"
+  # ADVERT_IP = "149.248.200.130"  # already allocated on musebook-gossip ($2/mo)
+  # ADVERT_IP = "137.66.37.133"   # old lean-gossip ingress; do not reuse after cutover
 
 [[services]]
   protocol = "udp"
