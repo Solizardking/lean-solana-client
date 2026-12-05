@@ -1,5 +1,5 @@
 -- tests/gossip/vectors.lean -- correctness anchors for the gossip codec.
---   ci-bytes   encoder output == hand-computed ContactInfo bytes (77 B)
+--   ci-bytes   encoder output == hand-computed ContactInfo bytes (75 B)
 --   ci-decode  hand-computed bytes parse cleanly (sizing ok, zero sig -> bad)
 --   ci-verify  self-signed ContactInfo verifies; gossip addr extracted
 --   pull-layout PullRequest: exact length + spot offsets + self-verify
@@ -29,10 +29,10 @@ def lsc_main (w : UInt64) : UInt64 :=
   let w := GE.put_ciData (aux + 272) w          -- expected ContactInfo data
 
   -- T1: ci-bytes
-  let e := Wire.buildCIData (aux + 528) 0 (aux + 240) 1 2 0x1234 3 2 1
+  let e := Wire.buildCIData (aux + 528) 0 (aux + 240) 1 2 0x1234 3 2 300
     0x0A0B0C0D 0x11223344 1 0x01020304 8001 w
-  let eq := Wire.cmpBytes (aux + 528) (aux + 272) 77 e
-  let w := report "ci-bytes" (if e == 77 && eq == 1 then 1 else 0) eq
+  let eq := Wire.cmpBytes (aux + 528) (aux + 272) 75 e
+  let w := report "ci-bytes" (if e == 75 && eq == 1 then 1 else 0) eq
 
   -- T2: ci-decode (expected bytes in a PullResponse, zero signature)
   let w := Net.zeroBytes st 1024 w
@@ -40,7 +40,7 @@ def lsc_main (w : UInt64) : UInt64 :=
   let p := Wire.wrZeros pkt p 32 p              -- from
   let p := Wire.wrU64 pkt p 1 p                 -- one value
   let p := Wire.wrZeros pkt p 64 p              -- signature = 0
-  let p := Wire.wrBytes pkt p (aux + 272) 77 p
+  let p := Wire.wrBytes pkt p (aux + 272) 75 p
   let w := Wire.processPacket st pkt p vb nod 0 (aux + 4096) (aux + 0) (aux + 48) (aux + 80) p
   let rcd := Wire.getC st 32 w
   let bad := Wire.getC st 48 rcd
@@ -86,7 +86,7 @@ def lsc_main (w : UInt64) : UInt64 :=
   let s4 := load64 (snd + 277) s3               -- mask (partition 5)
   let s5 := load16 (snd + 398) s4               -- caller shred_version
   let s7 := load32 (snd + 353) s5               -- caller CrdsData variant
-  let layoutOk := if len == 430 && pre == 1 && s0 == 0 && s1 == 1 && s2 == 1408 && s3 == 6
+  let layoutOk := if len == 427 && pre == 1 && s0 == 0 && s1 == 1 && s2 == 1408 && s3 == 6
       && s4 == 0x17FFFFFFFFFFFFFF && s5 == 50093 && s7 == 11 then 1 else 0
   let w := Net.zeroBytes st 1024 s7
   let w := Wire.processPacket st snd len vb nod 0 (aux + 4096) (aux + 0) (aux + 48) (aux + 80) w

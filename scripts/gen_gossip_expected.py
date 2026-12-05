@@ -22,7 +22,8 @@ def varint(v):
 
 # ContactInfo CrdsData (variant tag included):
 #   pubkey = 0x11*32, wallclock = 1 (varint), outset = 2, shred = 0x1234,
-#   version = {3, 2, 1, commit 0x0A0B0C0D, feature_set 0x11223344, client 1},
+#   version = {3, 2, patch 300, commit 0x0A0B0C0D, feature_set 0x11223344, client 1}
+#   (major/minor/patch/client are serde_varint LEB128; patch 300 -> AC 02),
 #   addrs = [V4 1.2.3.4], sockets = [{key 0, index 0, offset 8001}], ext = [].
 ci = b"".join([
     (11).to_bytes(4, "little"),
@@ -30,14 +31,14 @@ ci = b"".join([
     varint(1),
     (2).to_bytes(8, "little"),
     (0x1234).to_bytes(2, "little"),
-    (3).to_bytes(2, "little"), (2).to_bytes(2, "little"), (1).to_bytes(2, "little"),
+    varint(3), varint(2), varint(300),
     (0x0A0B0C0D).to_bytes(4, "little"), (0x11223344).to_bytes(4, "little"),
-    bytes([1]),
+    varint(1),
     varint(1), (0).to_bytes(4, "little"), bytes([1, 2, 3, 4]),
     varint(1), bytes([0, 0]), varint(8001),
     varint(0),
 ])
-assert len(ci) == 77, len(ci)
+assert len(ci) == 75, len(ci)
 
 # RFC 8032 section 7.1, TEST 1 (empty message).
 rfc_pk = bytes.fromhex(
