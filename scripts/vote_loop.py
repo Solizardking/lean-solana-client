@@ -114,24 +114,39 @@ def _rpc_direct(url, method, params):
         return json.loads(r.read())
 
 
+def _rpc_urls():
+    """Primary HELIUS_RPC_URL first, then the optional fallback RPC_URL. Both
+    embed API keys, so neither is ever logged."""
+    return [u for u in (os.environ.get("HELIUS_RPC_URL"),
+                        os.environ.get("RPC_URL")) if u]
+
+
 def rpc(method, params):
-    """One call over mainnet RPC; one retry on transport failure; anything
-    else raises FailClosed. HELIUS_RPC_URL (env) wins; otherwise the
-    owner's local Helius helper is used."""
-    url = os.environ.get("HELIUS_RPC_URL")
+    """One call over mainnet RPC. Each configured URL (HELIUS_RPC_URL, then the
+    fallback RPC_URL) gets one try per attempt; transport failures, HTTP 429
+    and 5xx fall through to the next URL, two attempts in all. A JSON-RPC
+    `error` object is an answer, not an outage, and fails closed at once.
+    With no URL set the owner's local Helius helper is used."""
+    urls = _rpc_urls()
     for attempt in (1, 2):
-        if url:
-            try:
-                resp = _rpc_direct(url, method, params)
-            except Exception as e:  # transport or JSON failure; no URL in msg
-                if attempt == 2:
-                    raise FailClosed("RPC %s failed: %s"
-                                     % (method, type(e).__name__))
-                continue
-            if isinstance(resp, dict) and "error" in resp:
-                raise FailClosed("RPC %s error: %s" % (method, resp["error"]))
-            return resp.get("result", resp) if isinstance(resp, dict) \
-                else resp
+        if urls:
+            last = "no url"
+            for url in urls:
+                try:
+                    resp = _rpc_direct(url, method, params)
+                except Exception as e:  # transport/HTTP/JSON failure; no URL in msg
+                    last = type(e).__name__
+                    if hasattr(e, "code"):
+                        last += " %s" % e.code
+                    continue
+                if isinstance(resp, dict) and "error" in resp:
+                    raise FailClosed("RPC %s error: %s" % (method, resp["error"]))
+                return resp.get("result", resp) if isinstance(resp, dict) \
+                    else resp
+            if attempt == 2:
+                raise FailClosed("RPC %s failed on all %d endpoint(s): %s"
+                                 % (method, len(urls), last))
+            continue
         try:
             p = subprocess.run(
                 [sys.executable, RPC_HELPER, "--method", method,

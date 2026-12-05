@@ -11,6 +11,7 @@ primary_region = "iad"
 [env]
   # Secrets (never in this file):
   #   HELIUS_RPC_URL=https://mainnet.helius-rpc.com/?api-key=REPLACE_ME
+  #   RPC_URL (optional fallback RPC, used on 429/5xx/transport failure of HELIUS_RPC_URL)
   #   LEAN_VALIDATOR_KEYPAIR, LEAN_VOTE_KEYPAIR
   PYTHONUNBUFFERED = "1"
 
@@ -25,8 +26,10 @@ primary_region = "iad"
   size = "shared-cpu-1x"
   memory = "512mb"
 
-# On a crash or fail-closed exit the entrypoint retries 10x, then the machine
-# stays stopped for a human. ONE machine only: two machines voting with one
-# identity would equivocate.
+# The entrypoint retries 10x with backoff on a fail-closed exit; Fly then restarts
+# the machine on failure up to 5 times before leaving it stopped for a human, so a
+# transient RPC 429 no longer kills it permanently. ONE machine only: two machines
+# voting with one identity would equivocate.
 [[restart]]
-  policy = "never"
+  policy = "on-failure"
+  max_retries = 5

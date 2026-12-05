@@ -1,0 +1,34 @@
+# musebook-lean-poc: Lean Solana client MCP server + dashboard (replaces the static-site plan in
+# solanaOS-lean deploy/fly/fly.toml; that site's pages are served from /poc/ by the same service).
+#   fly deploy . -c fly.toml --ha=false
+# Secret (never in this file):  fly secrets set LEAN_MCP_TOKEN=...   (enables {source} checks in lean_verify_proof)
+app = "musebook-lean-poc"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+  HEAVY_SLOTS = "2"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 0
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 8
+    hard_limit = 20
+  [[http_service.checks]]
+    grace_period = "20s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "2gb"
