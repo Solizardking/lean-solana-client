@@ -1,0 +1,64 @@
+ok   token: init
+ok   token: stores owner and bump
+  refused: InstructionError(0, AccountAlreadyInitialized)
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs consumed 158 of 200000 compute units
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs failed: instruction requires an uninitialized account
+ok   token: second init refused
+ok   token: deposit (CPI transfer_checked)
+ok   token: deposit moved exactly
+  refused: InstructionError(0, IllegalOwner)
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs consumed 159 of 200000 compute units
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs failed: Provided owner is not allowed
+ok   token: withdraw by another signer refused
+ok   token: withdraw by the owner (PDA-signed CPI)
+ok   token: withdraw moved exactly
+  refused: InstructionError(0, Custom(18))
+    Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 223 of 198667 compute units
+    Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA failed: custom program error: 0x12
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs consumed 1556 of 200000 compute units
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs failed: custom program error: 0x12
+ok   token: wrong decimals refused
+  refused: InstructionError(0, Custom(1))
+    Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA consumed 193 of 198667 compute units
+    Program TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA failed: custom program error: 0x1
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs consumed 1526 of 200000 compute units
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs failed: custom program error: 0x1
+ok   token: overdraw refused
+  refused: InstructionError(0, InvalidInstructionData)
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs consumed 133 of 200000 compute units
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs failed: invalid instruction data
+ok   unknown instruction refused
+ok   memo: sent (CPI to SPL Memo v2)
+ok   memo: logged by the memo program
+ok   memo: no account written
+  refused: InstructionError(0, ProgramFailedToComplete)
+    Program MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr invoke [2]
+    Program log: Memo (len 3)
+    Program MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr consumed 498 of 198855 compute units
+    Program MemoSq4gqABAXKb96qnH8TysNcWxMyWCqXgDLGmfcHr failed: invalid utf-8 sequence of 1 bytes from index 0: [255, 254, 65]
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs consumed 1643 of 200000 compute units
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs failed: Program failed to complete
+ok   memo: invalid UTF-8 refused
+  refused: InstructionError(0, MissingRequiredSignature)
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs consumed 124 of 200000 compute units
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs failed: missing required signature for instruction
+ok   memo: unsigned user refused
+  refused: InstructionError(0, IncorrectProgramId)
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs consumed 136 of 200000 compute units
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs failed: incorrect program id for instruction
+ok   memo: wrong program refused
+ok   system: pay 12345 lamports (CPI transfer)
+ok   system: moved exactly
+  refused: InstructionError(0, Custom(1))
+    Program 11111111111111111111111111111111 failed: custom program error: 0x1
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs consumed 1332 of 200000 compute units
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs failed: custom program error: 0x1
+ok   system: overdraw refused
+  refused: InstructionError(0, IncorrectProgramId)
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs consumed 145 of 200000 compute units
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs failed: incorrect program id for instruction
+ok   system: wrong program refused
+  refused: InstructionError(0, MissingRequiredSignature)
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs consumed 133 of 200000 compute units
+    Program 11157t3sqMV725NVRLrVQbAu98Jjfk1uCKehJnXXQs failed: missing required signature for instruction
+ok   system: unsigned user refused

@@ -1,0 +1,9 @@
+{
+  "tool": "sos",
+  "program": "vault",
+  "so": "build/vault.so",
+  "size": 5272,
+  "sha256": "c31d9ebb3ff3c78ee94a63e6b32efd260db4fcbaafb57124c0008544229800b6",
+  "source": {"ok": true, "axioms": "'Program.checkState_ok' depends on axioms: [propext, Classical.choice, Quot.sound] 'Program.init_ok' depends on axioms: [propext, Classical.choice, Quot.sound] 'Program.deposit_ok' depends on axioms: [propext, Classical.choice, Quot.sound] 'Program.withdraw_ok' depends on axioms: [propext, Classical.choice, Quot.sound] 'Program.note_ok' depends on axioms: [propext, Classical.choice, Quot.sound] 'Program.pay_ok' depends on axioms: [propext, Classical.choice, Quot.sound] 'Program.process_ok' depends on axioms: [propext, Classical.choice, Quot.sound] 'Program.entrypoint_ok' depends on axioms: [propext, Classical.choice, Quot.sound] 'Program.entrypoint_ok_sos' depends on axioms: [propext, Classical.choice, Quot.sound]"},
+  "bytecode": {"status": "NOT_PROVEN", "theorem": "", "reason": "refine_auto could not prove this build (build/prove/lake.log); what it handles: /workspace/lsc-sos/sos/Spec/AUTO.md. CPI is not handled automatically."}
+}

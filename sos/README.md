@@ -1,3 +1,33 @@
+# Musebook Solana Kit (`sos`)
+
+Write Solana programs in Lean, prove what they do, prove the compiled program does it too, and now prove what the
+programs they call do. Musebook's level-up of [lean-solana-kit](https://github.com/MidTermDev/lean-solana-kit)
+(v0.1.0, Apache-2.0, MidTermDev; see [NOTICE](NOTICE), [MODIFICATIONS.md](MODIFICATIONS.md)).
+
+```sh
+sos new hello vault && cd hello   # or: sos new hello (the counter)
+sos build      # Lean's kernel checks every proof; lean-svm compiles to sBPF
+sos test       # LiteSVM against the real SPL Token, Memo and System programs
+sos prove      # axioms of every theorem; the compiled bytes proven against the source; build/prove/status.json
+sos hash-check dump.so   # the program on chain is the proved build
+```
+
+What Musebook adds (details: [docs/sos.md](docs/sos.md); every assumption: [ASSUMPTIONS.md](ASSUMPTIONS.md)):
+
+* a Lean model of the programs a Solana program calls (System, SPL Token, Token-2022, SPL Memo, Agave's signer rule),
+  with every CPI hypothesis lean-solana-kit and lean-amm assume **proven** of it;
+* a proof that the kit's `CpiSeesContents` cannot hold of lean-svm's own handler, and a replacement that does hold;
+* System transfer and SPL Memo building blocks, proven byte by byte;
+* a token-vault template (deposit, PDA-signed withdraw, memo, lamport payment) proven end to end with nothing
+  assumed about the programs it calls, and tested in LiteSVM against the real ones;
+* no `sorry`, no `ofReduceBool`: every theorem rests on `propext`, `Classical.choice`, `Quot.sound` only.
+
+Not yet: bytecode-level proofs of programs that make CPIs (`sos prove` says NOT PROVEN for them; ASSUMPTIONS.md G1).
+
+---
+
+The upstream README follows (`lsk` is now `sos`; `lsk` remains as an alias).
+
 # Lean Solana Kit
 
 Write Solana programs in Lean, prove what they do, and prove the compiled program does it too.

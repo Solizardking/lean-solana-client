@@ -2,7 +2,7 @@ import Kit
 import Sos.MemLemmas
 
 /-!
-# `sosHandler`: the System program, SPL Token and Token-2022 under Agave's signer rule, as a Lean function
+# `sosHandler`: the System program, SPL Token, Token-2022 and SPL Memo under Agave's signer rule, as a Lean function
 
 lean-svm hands every call to another program to `SvmState.cpiHandler`, a function about which nothing is known,
 so lean-solana-kit (and lean-amm) state what token and system calls do as *hypotheses* about that function
@@ -13,7 +13,8 @@ call asks a signature for is one the caller holds as signer, or the address of o
 the call under the caller's program id: `invoke_signed` with PDA seeds) and then runs
 
 * System program: `Transfer` (2), `CreateAccount` (0), `Allocate` (8);
-* SPL Token and Token-2022 (both program ids): `Transfer` (3), `TransferChecked` (12), `MintTo` (7), `Burn` (8),
+* SPL Token and Token-2022 (both program ids): `Transfer` (3), `TransferChecked` (12), `MintTo` (7), `Burn` (8);
+* SPL Memo v2 (UTF-8 data, every named account a signer) and legacy v1 (UTF-8 data): no write at all,
 
 each with the checks the real program makes on the fields modelled (mints, owners, authority signatures, decimals,
 balances, overflow, writability, account sizes), refusing everything else. `Sos.Specs` proves it satisfies every one
@@ -21,7 +22,7 @@ of the kit's hypotheses, so a theorem stated under them holds outright for `sosH
 
 What it does not model (refused or ignored, listed in ASSUMPTIONS.md): delegates, frozen accounts, close
 authorities, Token-2022 extensions (fees, hooks), rent exemption, the System program's owner check on the funder,
-and self-transfers (refused here; a no-op on chain).
+self-transfers (refused here; a no-op on chain), and compute-unit limits (theorems are about runs that finish).
 -/
 
 namespace Sos.Cpi

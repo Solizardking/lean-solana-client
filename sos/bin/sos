@@ -1,0 +1,181 @@
+#!/bin/sh
+# sos: a Solana program in Lean, from a new project to a verified deployment (docs/sos.md, docs/getting-started.md).
+# Musebook Solana Kit. Derived from lean-solana-kit's `lsk` (Copyright MidTermDev, Apache-2.0; see NOTICE).
+#
+#   new <name> [program|vault]  a project from templates/ (program: a counter; vault: SPL Token vault + Memo + System)
+#   build                       check the proofs (lake build) and compile to build/<name>.so
+#   test                        run the program in LiteSVM (tests/, Rust) against the real SPL programs
+#   prove [--json]              what each theorem rests on; then prove the build refines the Lean source;
+#                               writes build/prove/status.json (for lean-prover / Clef and CI)
+#   hash-check <file.so>        is <file.so> (e.g. `solana program dump`) the build `sos prove` proved?
+#   deploy [cluster]            print the commands that deploy it from a fresh wallet (runs nothing)
+#   verify <PROGRAM>            print the commands that give it Solscan's verified mark (Lean Verify)
+#
+# Run from the project's root (except new). Needs elan (Lean 4.36), node for prove, cargo for test.
+set -eu
+here=$(dirname "$(readlink -f "$0")")
+me=$(basename "$0")
+die() { echo "$me: $*" >&2; exit 1; }
+name() { [ -f lakefile.toml ] || die "no lakefile.toml here: run $me from the project's root"; sed -n '1s/^name = "\(.*\)"$/\1/p' lakefile.toml | tr - _; }
+sha() { sha256sum "$1" 2>/dev/null || shasum -a 256 "$1"; }
+json_str() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' ' '; }
+
+# Where the kit is: a git require (with or without subDir "sos"), a path require, or upstream lean-solana-kit.
+kitdir() {
+  for d in .lake/packages/musebook-solana-kit/sos .lake/packages/musebook-solana-kit .lake/packages/lean-solana-kit; do
+    [ -f "$d/scripts/proof-gen.mjs" ] && { echo "$d"; return; }
+  done
+  p=$(sed -n 's/^path = "\(.*\)"$/\1/p' lakefile.toml | head -1)
+  [ -n "$p" ] && [ -f "$p/scripts/proof-gen.mjs" ] && { echo "$p"; return; }
+  echo ""
+}
+
+build() {
+  so=build/$(name).so
+  lake build
+  mkdir -p build
+  lake exe lean-svm build Program Program.entrypoint -o "$so" > /dev/null
+  echo "$so: $(wc -c < "$so" | tr -d ' ') bytes, sha256 $(sha "$so" | cut -c1-64)"
+}
+
+# status <bytecode: PROVEN|NOT_PROVEN> <reason>
+status() {
+  n=$(name); so=build/$n.so
+  mkdir -p build/prove
+  {
+    printf '{\n  "tool": "sos",\n  "program": "%s",\n  "so": "%s",\n  "size": %s,\n  "sha256": "%s",\n' \
+      "$n" "$so" "$(wc -c < "$so" | tr -d ' ')" "$(sha "$so" | cut -c1-64)"
+    printf '  "source": {"ok": %s, "axioms": "%s"},\n' "$src_ok" "$(json_str "$(cat build/axioms.txt 2>/dev/null)")"
+    printf '  "bytecode": {"status": "%s", "theorem": "%s", "reason": "%s"}\n}\n' "$1" \
+      "$( [ "$1" = PROVEN ] && echo "Spec.Auto.${n}_refines : Refines Built.$n Program.entrypoint" )" "$(json_str "$2")"
+  } > build/prove/status.json
+  [ "$json" = 1 ] && cat build/prove/status.json
+  return 0
+}
+
+case ${1:-} in
+new)
+  n=${2:-}; t=${3:-program}
+  case $n in [a-z]*) ;; *) die "usage: $me new <name> [program|vault] (lower-case letters, digits, - and _)" ;; esac
+  case $n in *[!a-z0-9_-]*) die "a name is lower-case letters, digits, - and _: $n" ;; esac
+  [ -d "$here/../templates/$t" ] || die "no template $t (program, vault)"
+  [ ! -e "$n" ] || die "$n exists"
+  cp -R "$here/../templates/$t" "$n"
+  # SOS_GIT / SOS_REV: another copy of this repository, or another revision of it (LSK_* still read)
+  sed -e "1s/.*/name = \"$n\"/" -e "s|^git = .*|git = \"${SOS_GIT:-${LSK_GIT:-https://github.com/Solizardking/lean-solana-client}}\"|" \
+    -e "s|^rev = .*|rev = \"${SOS_REV:-${LSK_REV:-master}}\"|" "$here/../templates/$t/lakefile.toml" > "$n/lakefile.toml"
+  echo "made $n/. Next: cd $n && $me build && $me test && $me prove" ;;
+build) build ;;
+test)
+  build
+  cargo run --release -q --manifest-path tests/Cargo.toml -- "build/$(name).so" ;;
+prove)
+  json=0; [ "${2:-}" = "--json" ] && json=1
+  src_ok=false
+  if [ "$json" = 1 ]; then build > build.log 2>&1 || { cat build.log >&2; die "build failed"; }; else build; fi
+  n=$(name)
+  # 1. The theorems in Program.lean: the kernel checked them in lake build; here, what each rests on.
+  thms=$(sed -n 's/^theorem \([^ ]*\).*/\1/p' Program.lean)
+  [ -n "$thms" ] || die "no theorem in Program.lean"
+  ns=$(sed -n 's/^namespace \(.*\)$/\1/p' Program.lean | head -1); ns=${ns:-Program}
+  { echo "import Program"; for t in $thms; do echo "#print axioms $ns.$t"; done; } > build/Axioms.lean
+  lake env lean build/Axioms.lean > build/axioms.txt || { cat build/axioms.txt; die "could not check the theorems"; }
+  [ "$json" = 1 ] || cat build/axioms.txt
+  bad=$(tr -d '\n' < build/axioms.txt | grep -o '\[[^]]*\]' | tr -d '[] ' | tr ',' '\n' |
+    grep -vxE 'propext|Classical\.choice|Quot\.sound' || true)
+  if [ -n "$bad" ]; then status NOT_PROVEN "a source theorem rests on more than Lean's three axioms: $bad"; die "a theorem rests on more than Lean's three axioms: $bad"; fi
+  src_ok=true
+  [ "$json" = 1 ] || echo "source: every theorem in Program.lean is checked and rests on Lean's standard axioms only"
+  # 2. The build: that build/<name>.so does what Program.entrypoint says (refine_auto).
+  pk=$(kitdir)
+  if [ -z "$pk" ] || [ ! -f "$pk/Spec/Auto.lean" ]; then
+    status NOT_PROVEN "no automatic prover found in the kit dependency (scripts/proof-gen.mjs, Spec/Auto.lean)"
+    [ "$json" = 1 ] || echo "bytecode: NOT PROVEN. No automatic prover in the kit this project requires. Tested ($me test), not proven."
+    exit 3
+  fi
+  pk=$(cd "$pk" && pwd)
+  mkdir -p Proof/Built build/prove/Spec/Built
+  node "$pk/scripts/spec-gen.mjs" "build/$n.so" "$n" > "Proof/Built/$n.lean"
+  printf '\n-- sos: generated from build/%s.so, sha256 %s (`sos hash-check` compares a deployed file with it)\n' \
+    "$n" "$(sha "build/$n.so" | cut -c1-64)" >> "Proof/Built/$n.lean"
+  cp "Proof/Built/$n.lean" build/prove/Spec/Built/ && cp "$pk/Spec/MulDiv.lean" build/prove/Spec/
+  (cd build/prove && node "$pk/scripts/proof-gen.mjs" "$n" Program Program) |
+    sed "s/^import Spec\.Built\.$n\$/import Proof.Built.$n/" > "Proof/$n.lean"
+  if ! lake build "Proof.$n" > build/prove/lake.log 2>&1; then
+    [ "$json" = 1 ] || tail -40 build/prove/lake.log
+    status NOT_PROVEN "refine_auto could not prove this build (build/prove/lake.log); what it handles: $pk/Spec/AUTO.md. CPI is not handled automatically."
+    [ "$json" = 1 ] || echo "bytecode: NOT PROVEN. refine_auto could not prove this build (build/prove/lake.log; $pk/Spec/AUTO.md)."
+    exit 1
+  fi
+  printf 'import Proof.%s\n#print axioms Spec.Auto.%s_refines\n' "$n" "$n" > build/prove/Axioms.lean
+  lake env lean build/prove/Axioms.lean > build/prove/axioms.txt
+  if grep -q 'ofReduceBool\|sorryAx' build/prove/axioms.txt; then
+    status NOT_PROVEN "the refinement theorem uses ofReduceBool or sorry"; die "refinement rests on ofReduceBool or sorry"
+  fi
+  status PROVEN "kernel-checked; $(json_str "$(cat build/prove/axioms.txt)")"
+  [ "$json" = 1 ] && exit 0
+  cat build/prove/axioms.txt
+  echo "bytecode: PROVEN. Spec.Auto.${n}_refines : Refines Built.$n Program.entrypoint (Proof/$n.lean)." ;;
+hash-check)
+  f=${2:-}; [ -f "$f" ] || die "usage: $me hash-check <file.so>   (e.g. solana program dump <PROGRAM> dump.so)"
+  n=$(name); b=Proof/Built/$n.lean
+  [ -f "$b" ] || die "no $b: $me prove first"
+  want=$(sed -n 's/^-- sos: generated from .*, sha256 \([0-9a-f]*\).*/\1/p' "$b")
+  size=$(wc -c < "build/$n.so" | tr -d ' ')
+  got=$(sha "$f" | cut -c1-64)
+  # `solana program dump` may pad the program data with zeros past the ELF: compare the ELF's own bytes too
+  cut=$(head -c "$size" "$f" | (sha256sum 2>/dev/null || shasum -a 256) | cut -c1-64)
+  tail_nonzero=$(tail -c +"$((size + 1))" "$f" | tr -d '\000' | wc -c | tr -d ' ')
+  if [ "$got" = "$want" ] || { [ "$cut" = "$want" ] && [ "$tail_nonzero" = 0 ]; }; then
+    tmpd=$(mktemp -d); head -c "$size" "$f" > "$tmpd/$n.so"
+    pk=$(kitdir)
+    if [ -n "$pk" ]; then
+      node "$pk/scripts/spec-gen.mjs" "$tmpd/$n.so" "$n" > "$tmpd/regen.lean"
+      grep -v '^-- sos: generated' "$b" | sed '$ { /^$/d; }' > "$tmpd/want.lean"
+      cmp -s "$tmpd/regen.lean" "$tmpd/want.lean" || { rm -rf "$tmpd"; echo "hash-check: MISMATCH. same sha256 but Proof/Built/$n.lean is not what this file generates"; exit 1; }
+    fi
+    rm -rf "$tmpd"
+    echo "hash-check: MATCH. $f is the build Proof/Built/$n.lean was generated from (sha256 $want; Built.$n regenerated from it is identical)."
+  else
+    echo "hash-check: MISMATCH. $f has sha256 $got; the proved build has $want."; exit 1
+  fi ;;
+deploy)
+  so=build/$(name).so
+  [ -f "$so" ] || die "no $so: $me build first"
+  u=${2:-devnet}
+  cat <<EOT
+$me runs nothing here and touches no wallet. To deploy $so ($(wc -c < "$so" | tr -d ' ') bytes, sha256 $(sha "$so" | cut -c1-64)),
+with the Solana CLI 4.x (older ones do not know sBPF v3, which lean-svm compiles to):
+
+  solana-keygen new -o keys/deployer.json    # a fresh wallet, for this program only; fund it (keys/ is gitignored)
+  solana-keygen new -o keys/program.json     # the program's address
+  solana rent $(wc -c < "$so" | tr -d ' ')                       # about the rent its account holds (the deployer pays it)
+  solana program deploy $so --program-id keys/program.json \\
+    --keypair keys/deployer.json --upgrade-authority keys/deployer.json -u $u
+
+Then check the chain holds the proved build:
+  solana program dump <PROGRAM> dump.so -u $u && $me hash-check dump.so
+EOT
+  ;;
+verify)
+  p=${2:-}
+  [ -n "$p" ] || die "usage: $me verify <PROGRAM> [RPC URL]"
+  n=$(name)
+  v=$(sed -n 's/.*:v\{0,1\}//p' lean-toolchain)
+  cat <<EOT
+$me runs nothing here. Lean Verify (https://leanclient.app/verify) rebuilds the program from its public repository
+in Docker and compares it with the bytes on chain. From this project's root, with the repository pushed and public:
+
+  alias lean-verify='docker run --rm -u "\$(id -u):\$(id -g)" -v "\$PWD:/build" ghcr.io/midtermdev/lean-verify:$v'
+  lean-verify init $n 'lake build && lake exe lean-svm build Program Program.entrypoint -o "\$OUT"'
+  lean-verify check $p${3:+ $3}
+  git add verify && git commit -m "Lean Verify" && git push
+  lean-verify status $p
+
+The mark says the bytes on chain are what the repository builds; the proofs say what that build does;
+\`$me hash-check\` says the build on chain is the one Proof/Built/$n.lean (the proved one) was generated from.
+EOT
+  ;;
+'' | help | -h | --help) sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//' ;;
+*) die "unknown command: $1 ($me help)" ;;
+esac

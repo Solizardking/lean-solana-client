@@ -178,4 +178,26 @@ theorem systemTransfer_ok {sys src dst : AccountView} {amt : UInt64} {s s' : Svm
   obtain ⟨L, h2, h3⟩ := invoke_systemTransfer hT tH heq hsys hsrc hdst frT r0 r24 r32 r188 m184 r80 r136 m121 m177 hkey hap
   exact ⟨L, by rw [h2]; exact tS, h3⟩
 
+/-- The program account is the System program (id all zero). -/
+@[noinline] def checkSystemProg (p : AccountView) : SolanaM Unit := do
+  let k := AccountView.keyPtr p
+  let w0 ← loadU64 k 0
+  let w1 ← loadU64 k 8
+  let w2 ← loadU64 k 16
+  let w3 ← loadU64 k 24
+  SolanaM.require ((w0 ||| w1 ||| w2 ||| w3) == 0) Err.incorrectProgramId
+
+theorem checkSystemProg_ok {p : AccountView} {s s' : SvmState} {u : Unit} (h : checkSystemProg p s = .ok u s') :
+    key s (p + 8) = SYSTEM ∧ s' = s := by
+  unfold checkSystemProg loadU64 AccountView.keyPtr at h
+  simp only [bind_apply, rawLoadU64_apply, require_apply] at h
+  split at h
+  · rename_i hc; cases h
+    simp only [beq_iff_eq, UInt64.or_eq_zero_iff] at hc
+    obtain ⟨⟨⟨h0, h1⟩, h2⟩, h3⟩ := hc
+    refine ⟨?_, rfl⟩
+    unfold key SYSTEM; simp only [ABI.accKeyOffset, UInt64.add_assoc, UInt64.reduceAdd, UInt64.add_zero] at *
+    rw [h0, h1, h2, h3]
+  · cases h
+
 end Sos.Cpi
