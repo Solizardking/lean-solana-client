@@ -33,6 +33,7 @@ WORKDIR /app
 COPY --from=build /src/out/lsc-vote /src/out/lsc-vote.sha256 out/
 COPY scripts/vote_loop.py scripts/vote_loop.py
 COPY deploy/vote/entrypoint.sh /app/entrypoint.sh
+COPY deploy/vote/status_server.py /app/status_server.py
 # wallets on tmpfs (written by the entrypoint from secrets), tower on the volume
 ENV PYTHONUNBUFFERED=1 \
     LEAN_WALLETS_DIR=/dev/shm/lean-wallets \
