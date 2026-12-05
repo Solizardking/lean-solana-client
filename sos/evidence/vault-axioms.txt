@@ -1,0 +1,2 @@
+'Program.entrypoint_ok_sos' depends on axioms: [propext, Classical.choice, Quot.sound]
+'Program.entrypoint_ok' depends on axioms: [propext, Classical.choice, Quot.sound]

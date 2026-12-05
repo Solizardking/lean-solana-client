@@ -1,0 +1,21 @@
+name = "counter"
+version = "0.1.0"
+defaultTargets = ["Program"]
+
+# Musebook Solana Kit (sos): Kit (proven building blocks; it brings lean-svm, the compiler from Lean to sBPF), Sos
+# (CPI handler model, Memo and System blocks), and the sBPF semantics and automatic bytecode prover `sos prove` uses
+[[require]]
+name = "musebook-solana-kit"
+git = "https://github.com/Solizardking/lean-solana-client"
+rev = "master"
+subDir = "sos"
+
+
+[[lean_lib]]
+name = "Program"
+
+# Written by `sos prove`: the build as a Lean definition, and the theorem that it refines Program.entrypoint
+[[lean_lib]]
+name = "Proof"
+globs = ["Proof.+"]
+moreLeanArgs = ["--tstack=1048576"]

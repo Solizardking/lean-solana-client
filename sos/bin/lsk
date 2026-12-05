@@ -1,0 +1,3 @@
+#!/bin/sh
+# lsk: the old name of `sos` (lean-solana-kit's CLI), kept as an alias.
+exec "$(dirname "$(readlink -f "$0")")/sos" "$@"

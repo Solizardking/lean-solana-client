@@ -1,0 +1,30 @@
+# Musebook Solana Kit (sos): Solana programs in Lean, proven at the source and at the bytecode.
+# Derived from MidTermDev/lean-solana-kit v0.1.0 (Apache-2.0); see NOTICE and MODIFICATIONS.md.
+name = "musebook-solana-kit"
+version = "0.2.0"
+defaultTargets = ["Kit", "Spec", "Sos"]
+
+# lean-svm: the compiler from Lean to sBPF, and the SolanaM library programs are written in
+[[require]]
+name = "lean-svm"
+git = "https://github.com/aeyakovenko/lean-svm"
+rev = "0b534f9df7dbb53c39579a1c89f827b26ae20e42"
+
+# Kit: proven building blocks for programs (docs/kit.md). Upstream lean-solana-kit, unchanged.
+[[lean_lib]]
+name = "Kit"
+
+# sBPF v3 as a Lean definition, what "a build refines its source" means, and refine_auto (Spec/AUTO.md).
+# Upstream lean-solana-kit, unchanged. Imported only by `sos prove`'s generated proofs.
+[[lean_lib]]
+name = "Spec"
+globs = ["Spec.+"]
+moreLeanArgs = ["--tstack=1048576"]
+
+# Musebook's additions: a CPI handler model (System, SPL Token, Token-2022, Memo, Agave's signer rule) with the
+# kit's CPI hypotheses discharged, the contents property the kit's CpiSeesContents fails for lean-svm's handler,
+# System transfer and Memo building blocks (docs/sos.md, ASSUMPTIONS.md).
+[[lean_lib]]
+name = "Sos"
+globs = ["Sos", "Sos.+"]
+moreLeanArgs = ["--tstack=1048576"]

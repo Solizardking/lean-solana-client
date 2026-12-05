@@ -1,0 +1,9 @@
+{
+  "tool": "sos",
+  "program": "counter",
+  "so": "build/counter.so",
+  "size": 1232,
+  "sha256": "c2ebdcefff017729f04c10ec1a2c26b9cd75c31eb574526694c1dad59282912e",
+  "source": {"ok": true, "axioms": "'Program.add_ok' depends on axioms: [propext, Classical.choice, Quot.sound]"},
+  "bytecode": {"status": "PROVEN", "theorem": "Spec.Auto.counter_refines : Refines Built.counter Program.entrypoint", "reason": "kernel-checked; 'Spec.Auto.counter_refines' depends on axioms: [propext, Classical.choice, Quot.sound]"}
+}
