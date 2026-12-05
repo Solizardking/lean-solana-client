@@ -16,6 +16,12 @@ lean_exe lsc where
 
 lean_lib Poc
 
+/-! Metaplex Core / Agent Registry slice, proof certificates, and the
+    Winternitz post-quantum agent spec. Checked with `lake env lean`. -/
+
+lean_lib Metaplex where
+  globs := #[.submodules `Metaplex]
+
 lean_exe «poc-perps» where
   root := `Poc.Perps
   supportInterpreter := true
