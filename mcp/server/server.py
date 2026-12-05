@@ -420,6 +420,84 @@ def tool_status(a):
         client_phases="P0-P2 done; P3 gossip client v1 done; P5 voting slice 1-2 in progress (see README). This server reports what runs here; it does not claim a synced validator.",
     )
 
+# ---------------------------------------------------------------- fleet status
+# Per-service read-only status for the whole Lean Fly fleet. Channels, in order of
+# preference: the app's own status sidecar over Fly 6PN (.internal), a conventional
+# health path over 6PN, then .internal DNS presence alone. Nothing here can start a
+# machine: DNS resolution and direct-6PN HTTP both bypass fly-proxy, and no public
+# URL is ever probed (a public request would auto-start an auto-stopped app and keep
+# it awake). Anything unreachable is reported as unreachable, never guessed.
+FLEET = {
+    "musebook-validator": dict(
+        role="Lean mainnet validator / vote stack (status sidecar)",
+        status_url="http://musebook-validator.internal:8080/status.json",
+        health_url="http://musebook-validator.internal:8080/healthz",
+        public_url=None),
+    "musebook-gossip": dict(
+        role="Solana gossip capture / client node (status sidecar)",
+        status_url="http://musebook-gossip.internal:8080/status.json",
+        health_url=None,
+        public_url="https://gossip.clawdcompute.us"),
+    "musebook-prover": dict(
+        role="DeepSeek-Prover-V2-7B proving API (llama.cpp, token-gated)",
+        status_url=None, health_url=None,
+        public_url="https://prover.clawdcompute.us",
+        note="The prover API listens on IPv4 only, so its /healthz cannot be probed over 6PN; its public /healthz exists but probing it from here would auto-start the machine and keep it awake, so this tool reports DNS presence only."),
+    "solanaos-lean-proofs": dict(
+        role="solanaOS-lean proofs service",
+        status_url=None, health_url="http://solanaos-lean-proofs.internal:8080/healthz",
+        public_url=None,
+        note="No documented status endpoint; only the conventional /healthz path is probed over 6PN."),
+    "musebook-lean-poc": dict(
+        role="This Lean MCP service",
+        status_url=None, health_url=None,
+        public_url="https://lean-mcp.clawdcompute.us/mcp", self=True),
+    "clawd-lean-web": dict(
+        role="Lean client front end (lean.clawdcompute.us, SSE status hub)",
+        status_url=None, health_url=None,
+        public_url="https://lean.clawdcompute.us"),
+}
+
+def fleet_entry(app):
+    spec = FLEET[app]
+    addrs = resolve6(f"{app}.internal")
+    d = dict(app=app, role=spec["role"], private_dns=f"{app}.internal",
+             running=bool(addrs), running_machines=len(addrs) if addrs else 0,
+             aaaa=addrs[:3] if addrs else None,
+             meaning_of_running="Fly's .internal DNS only lists machines that are currently running; resolving never wakes a stopped machine",
+             public_url=spec.get("public_url"))
+    if spec.get("note"): d["note"] = spec["note"]
+    if spec.get("self"):
+        d["running"] = True  # this tool is answering, so the service is up by definition
+        d["running_machines"] = len(addrs) if addrs else None
+        d["status"] = dict(service="lean-solana-client MCP", uptime_s=int(time.time() - T0),
+                           machine=dict(fly_app=os.environ.get("FLY_APP_NAME"), region=os.environ.get("FLY_REGION"), machine_id=os.environ.get("FLY_MACHINE_ID")))
+        return d
+    if not addrs:
+        if spec.get("status_url") or spec.get("health_url"):
+            d["status"] = dict(reachable=False, error="no running machine (does not resolve on .internal)")
+        return d
+    if spec.get("status_url"):
+        d["status"] = http_probe(spec["status_url"], timeout=10 if "validator" in app else 5)
+    if spec.get("health_url"):
+        d["healthz"] = http_probe(spec["health_url"], timeout=5)
+    return d
+
+def tool_fleet_status(a):
+    fleet = {app: fleet_entry(app) for app in FLEET}
+    return dict(ok=True, checked_utc=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+                summary={app: ("running" if e["running"] else "not running") for app, e in fleet.items()},
+                fleet=fleet,
+                channels="status sidecars + .internal DNS over Fly 6PN, read from inside musebook-lean-poc; these checks never wake a stopped app")
+
+def tool_peer_status(app):
+    def f(a):
+        d = fleet_entry(app)
+        d["ok"] = True
+        d["checked_utc"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        return d
+    return f
+
 # ---------------------------------------------------------------- MCP wiring
 def obj(props, req=()):
     return {"type": "object", "properties": props, "required": list(req), "additionalProperties": False}
@@ -439,6 +517,16 @@ TOOLS = [
          inputSchema=obj({"suite": {"type": "string", "enum": ["all", "vote", "tower", "init", "switch"]}}), fn=lambda a, au: tool_vote_proof(a), ro=True),
     dict(name="lean_benchmarks", title="Live performance comparison", description="Run short live benchmarks on this machine: lsc (pure Lean) SHA-256 / SHA-512 / ed25519 verify+sign vs openssl and libsodium bindings, same host, same run. Noisy on a shared vCPU; caveats included.",
          inputSchema=obj({"suite": {"type": "string", "enum": ["crypto"]}}), fn=lambda a, au: tool_benchmarks(a), ro=True),
+    dict(name="lean_fleet_status", title="Lean fleet status", description="Read-only status of the whole Lean Fly fleet (validator, gossip, prover, proofs service, this MCP, the lean.clawdcompute.us front end): running machines via Fly .internal DNS plus each app's status sidecar over 6PN where one exists. Never wakes a stopped app; unreachable services are reported as unreachable, not guessed.",
+         inputSchema=obj({}), fn=lambda a, au: tool_fleet_status(a), ro=True),
+    dict(name="lean_validator_status", title="Validator status", description="Read-only status of musebook-validator (the Lean mainnet vote stack) from its status sidecar over Fly 6PN: mode, vote-loop state, chain view (identity, vote account, cluster slot). Status only: this tool cannot start, stop or reconfigure the validator.",
+         inputSchema=obj({}), fn=lambda a, au: tool_peer_status("musebook-validator")(a), ro=True),
+    dict(name="lean_gossip_status", title="Gossip status", description="Read-only status of musebook-gossip (the Solana gossip capture node) from its status sidecar over Fly 6PN: capture state, peers, packet/pull counters and milestones.",
+         inputSchema=obj({}), fn=lambda a, au: tool_peer_status("musebook-gossip")(a), ro=True),
+    dict(name="lean_prover_status", title="Prover status", description="Read-only status of musebook-prover (DeepSeek-Prover-V2-7B proving API): whether a machine is currently running, from Fly .internal DNS. The prover auto-stops when idle and this check never wakes it; its API listens on IPv4 only, so HTTP health is not verifiable over 6PN and is reported as such.",
+         inputSchema=obj({}), fn=lambda a, au: tool_peer_status("musebook-prover")(a), ro=True),
+    dict(name="lean_proofs_status", title="Proofs service status", description="Read-only status of solanaos-lean-proofs (the solanaOS-lean proofs service): running machines via Fly .internal DNS plus a probe of the conventional /healthz path over 6PN. The app documents no status endpoint, so anything beyond that is reported as not exposed.",
+         inputSchema=obj({}), fn=lambda a, au: tool_peer_status("solanaos-lean-proofs")(a), ro=True),
 ]
 TBY = {t["name"]: t for t in TOOLS}
 

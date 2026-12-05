@@ -32,7 +32,7 @@ function feed(a, quiet) {
 }
 
 // ------------------------------------------------------------ render
-function renderAll() { ["validator", "gossip", "mainnet", "apps", "prover", "lean", "portal"].forEach(render); Object.keys(S.tools || {}).forEach(renderTool); setViewers(S.viewers || 1); }
+function renderAll() { ["validator", "gossip", "mainnet", "apps", "prover", "proofs", "lean", "portal"].forEach(render); Object.keys(S.tools || {}).forEach(renderTool); setViewers(S.viewers || 1); }
 function render(k) { const f = R[k]; if (f) f(S[k]); renderTopo(); heroStats(); }
 function spark(points, key = "v", color = "#ff6a3d") {
   if (!points || points.length < 2) return `<svg class="spark"></svg>`;
@@ -90,8 +90,24 @@ const R = {
     el.innerHTML = kv([
       ["state", p0.running ? '<span class="ok-t">running</span>' : '<span class="warn-t">stopped, not woken</span>'],
       ["/healthz (6PN)", p0.healthz ? `HTTP ${esc(p0.healthz.status)} · ${esc(p0.healthz.latency_ms)} ms` : '<span class="warn-t">not verified</span>'],
-      ["model", "DeepSeek-Prover-V2-7B (8 GB machine)"], ["checked", ago(p0.polled_utc) + " · every 60 s, cached"],
+      ["model", "DeepSeek-Prover-V2-7B (16 GB machine)"], ["checked", ago(p0.polled_utc) + " · every 60 s, cached"],
     ]) + `<p class="muted small">${esc(p0.note)}</p>`;
+  },
+  proofs(pf) {
+    const el = $("#c-proofs .body"), p = $('[data-k="proofs"]');
+    if (!el) return;
+    if (!pf || !pf.ok) { pill(p, "bad", "unavailable"); el.innerHTML = unavailable(pf && pf.note); return; }
+    const apps = (S.apps && S.apps.apps) || {};
+    const n = pf.running_machines != null ? pf.running_machines : (apps["solanaos-lean-proofs"] ? apps["solanaos-lean-proofs"].running_machines : null);
+    pill(p, pf.running ? "ok" : "warn", pf.running ? "running" : "not running");
+    el.innerHTML = kv([
+      ["state", pf.running ? '<span class="ok-t">running</span>' : '<span class="warn-t">not running</span>'],
+      ["machines (6PN)", n == null ? "?" : esc(n)],
+      ["/status.json (6PN)", pf.status ? "HTTP 200" : '<span class="warn-t">not exposed</span>'],
+      ["/healthz (6PN)", pf.healthz && pf.healthz.status ? `HTTP ${esc(pf.healthz.status)}` : '<span class="warn-t">unreachable</span>'],
+      ["app", "solanaos-lean-proofs · solanaos-lean-proofs.internal"],
+      ["checked", ago(pf.polled_utc) + " · every 15 s"],
+    ]) + (pf.status ? `<pre class="code">${esc(JSON.stringify(pf.status, null, 1).slice(0, 600))}</pre>` : "") + `<p class="muted small">${esc(pf.note || "")}</p>`;
   },
   lean(l) {
     const el = $("#c-lean .body"), p = $('[data-k="lean"]');
@@ -290,9 +306,10 @@ $("#snip-curl").textContent = `curl -s https://lean-mcp.clawdcompute.us/mcp \\
        "params":{"name":"lean_execute_sbpf",
                  "arguments":{"program_hex":"b70000000600000027000000070000009500000000000000"}}}'`;
 $("#endpoints").innerHTML = [
-  ["Portal (all tools)", "https://mcp.clawdcompute.us/mcp"], ["Lean MCP (7 tools)", "https://lean-mcp.clawdcompute.us/mcp"], ["Lean dashboard", "https://lean.clawdcompute.us"],
-  ["Gossip status", "https://gossip.clawdcompute.us/status"], ["This page · SSE stream", location.origin + "/api/events"], ["This page · JSON snapshot", location.origin + "/api/state"],
-].map(([k, v]) => `<tr><td>${esc(k)}</td><td><a href="${esc(v)}" target="_blank" rel="noopener">${esc(v.replace(/^https?:\/\//, ""))}</a></td></tr>`).join("");
+  ["Portal (all tools)", "https://mcp.clawdcompute.us/mcp"], ["Lean MCP (12 tools)", "https://lean-mcp.clawdcompute.us/mcp"], ["Lean dashboard", "https://lean.clawdcompute.us"],
+  ["Gossip status", "https://gossip.clawdcompute.us/status"], ["Prover API (token-gated)", "https://prover.clawdcompute.us/healthz"], ["Proofs service", "solanaos-lean-proofs.internal (Fly 6PN only)"],
+  ["This page · SSE stream", location.origin + "/api/events"], ["This page · JSON snapshot", location.origin + "/api/state"],
+].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${/^https?:\/\//.test(v) ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(v.replace(/^https?:\/\//, ""))}</a>` : esc(v)}</td></tr>`).join("");
 $("#foot").textContent = "Data: Fly 6PN (.internal) status sidecars, the Lean MCP server and a public mainnet RPC. Tool calls are proxied server-side; no tokens reach the browser.";
 setInterval(() => { if (S.mainnet) R.mainnet(S.mainnet); }, 10000);
 connect();
