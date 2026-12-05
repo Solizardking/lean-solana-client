@@ -17,6 +17,8 @@ COPY Lsc Lsc
 COPY Poc Poc
 RUN lake build lsc
 COPY prog prog
+# lsc build wraps every program in rt/Intrinsics.lean and rt/Runtime.lean
+COPY rt rt
 COPY scripts scripts
 COPY tests tests
 # byte-anchored tests (each FAILs the build on any mismatch), then the driver
