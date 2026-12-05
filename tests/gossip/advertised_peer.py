@@ -27,14 +27,33 @@ with closing(udp()) as entry, closing(udp()) as peer:
     with closing(udp()) as reserved:
         reserved.bind(("127.0.0.1", 0))
         endpoint = reserved.getsockname()
-    args = [binary, "dur=3", "ip=127.0.0.1", f"advert=127.0.0.1:{endpoint[1]}"]
+    args = [binary, "dur=3", "ip=127.0.0.1", f"advert=127.0.0.1:{endpoint[1]}", "shred=4242"]
     process = subprocess.Popen(args, stdout=subprocess.PIPE, text=True)
     try:
         pull, sender = entry.recvfrom(2048)
         assert sender == endpoint and pull[:4] == bytes(4)
-        data = bytearray(pull[344:])
+        # Parse the CrdsFilter the way Agave/Firedancer do: Bloom { keys:
+        # Vec<u64>, bits: BitVec<u64> = Option<Box<[u64]>> + u64 bit length,
+        # num_bits_set }, mask u64, mask_bits u32 (floor 6 on Agave >= 4.x).
+        off = 4
+        (nkeys,) = struct.unpack_from("<Q", pull, off); off += 8 + 8 * nkeys
+        assert pull[off] == 1, "BitVec Option tag"; off += 1
+        (nwords,) = struct.unpack_from("<Q", pull, off); off += 8 + 8 * nwords
+        (nbits,) = struct.unpack_from("<Q", pull, off); off += 8
+        assert 0 < nbits <= 64 * nwords, (nbits, nwords)
+        off += 8  # num_bits_set
+        mask, mask_bits = struct.unpack_from("<QI", pull, off); off += 12
+        assert mask_bits >= 6 and mask & ((1 << (64 - mask_bits)) - 1) == (1 << (64 - mask_bits)) - 1, (mask, mask_bits)
+        signature = pull[off:off + 64]
+        data = bytearray(pull[off + 64:])
         client_key = Ed25519PublicKey.from_public_bytes(bytes(data[4:36]))
-        client_key.verify(pull[280:344], bytes(data))
+        client_key.verify(signature, bytes(data))
+        # ContactInfo: tag, pubkey, varint wallclock, u64 outset, u16 shred_version
+        q = 36
+        while data[q] & 0x80:
+            q += 1
+        q += 1 + 8
+        assert struct.unpack_from("<H", data, q)[0] == 4242, "shred_version"
         port = endpoint[1]
         encoded_port = bytearray()
         while port >= 128:

@@ -1,0 +1,49 @@
+{
+  "runbook": "GOSSIP-LIVE-RUNBOOK.md",
+  "started_utc": "2026-12-05T02:40:33.360416Z",
+  "command": "./out/gossip mainnet dur=20 ip=34.83.231.102 advert=100.58.4.70:8001 shred=50093",
+  "cluster": "mainnet",
+  "entrypoint": "34.83.231.102",
+  "entrypoint_source": "arg",
+  "advertised": "100.58.4.70:8001",
+  "bind": null,
+  "shred_version": 50093,
+  "binary_sha256": "f1d51a30baa9c3d84d6a066ee05de0009f56bb7ce447753a5f0dc95dd3fd510a",
+  "git_commit": null,
+  "host": {
+    "FLY_APP_NAME": null,
+    "FLY_MACHINE_ID": null,
+    "FLY_REGION": null,
+    "FLY_PUBLIC_IP": null,
+    "HCLOUD_SERVER": null,
+    "hostname": "grok-bot-vm-236324281"
+  },
+  "preflight": {
+    "ip_echo": {
+      "observed_public_ip": "100.58.4.70",
+      "shred_version": 50093
+    },
+    "stun": {
+      "udp_egress": "34.193.125.207:49724",
+      "local_port": 42884
+    }
+  },
+  "warnings": [
+    "UDP egress (STUN) is 34.193.125.207:49724, advertised 100.58.4.70: the gate's Pong will come from the wrong address"
+  ],
+  "header": "gossip-client v1 cluster=mainnet-beta entrypoint=34.83.231.102:8001 bind-port=8001 advertised=100.58.4.70:8001 shred-version=50093 bind=0.0.0.0",
+  "id": "2630b57aebe5b235851fe91c9da143913b3c5fa472c9bb63132b4a403d9852b1",
+  "milestones": {
+    "1_inbound_packet": null,
+    "2_gate_ping_answered": null,
+    "3_pull_response": null,
+    "4_record_verified_fresh": null
+  },
+  "last_status": "SUMMARY nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=7 pullresp=0 lastverified_age=never",
+  "summary": "SUMMARY nodes=0 records=0 verified=0 bad=0 malformed=0 pkts=0 pongs=0 pulls=7 pullresp=0 lastverified_age=never",
+  "exit_code": 0,
+  "ended_utc": "2026-12-05T02:40:53.392054Z",
+  "log_file": "gossip-2026-12-05T024033_360416Z.log",
+  "reached": [],
+  "passed_gate_end_to_end": false
+}

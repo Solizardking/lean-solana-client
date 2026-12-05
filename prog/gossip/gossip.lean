@@ -10,6 +10,11 @@
 --   dur=NN           run duration in seconds (default 45)
 --   ip=A.B.C.D       literal entrypoint IP override (skips DNS)
 --   advert=A.B.C.D:PORT  bind this UDP port and sign this IPv4 endpoint
+--   bind=A.B.C.D     local IPv4 to bind (default 0.0.0.0). On Fly pass the
+--                    fly-global-services address so UDP leaves via the
+--                    dedicated IPv4 instead of the regional egress NAT.
+--   shred=N          cluster shred version signed into our ContactInfo
+--                    (default mainnet-beta 50093 / devnet 7016)
 --   loopback         self-test: two sockets on 127.0.0.1 exchange a signed
 --                    PullRequest, a signed PullResponse and a Ping/Pong.
 --
@@ -19,6 +24,7 @@
 --   264 startNs  272 entryIp  280 myPort  288 durationNs  296 cluster (0=devnet,1=mainnet)
 --   304 sockFd  320 cmdline (1000)  1344 namebuf (64)  1408 patbuf (64)
 --   1472 seedB (32)  1504 pkB (32)  1536 tokenB (32)  1568 posCell   1576 advertised IPv4   1584 requested port
+--   1592 shred version   1600 pull partition counter   1608 bind IPv4
 
 open PP
 
@@ -229,7 +235,10 @@ def doPull (st snd nod vb aux now w : UInt64) : UInt64 :=
   let wc := rt / 1000000
   let myPort := load64 (aux + 280) rt
   let advertised := load64 (aux + 1576) myPort
-  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb wc wc advertised myPort advertised
+  let shred := load64 (aux + 1592) advertised
+  let midx := load64 (aux + 1600) shred
+  let w := store64 (aux + 1600) (midx + 1) midx
+  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb wc wc shred midx advertised myPort w
   let tgt := pickTarget st nod aux len
   let ip := tgt >>> 32
   let port := tgt &&& 65535
@@ -332,7 +341,8 @@ def runLive (st pkt snd nod vb aux w : UInt64) : UInt64 :=
     after w1 1
   else
     let port := load64 (aux + 1584) fd
-    let br := Net.bindAddr fd aux 0 port port
+    let bip := load64 (aux + 1608) port
+    let br := Net.bindAddr fd aux bip port bip
     if Net.failed br then
       let w1 := writeStr 1 "FATAL bind() failed\n" br
       after w1 1
@@ -367,6 +377,12 @@ def runLive (st pkt snd nod vb aux w : UInt64) : UInt64 :=
         let w := printIp advertised w
         let w := writeStr 1 ":" w
         let w := printU64 mp w
+        let w := writeStr 1 " shred-version=" w
+        let sv := load64 (aux + 1592) w
+        let w := printU64 sv sv
+        let w := writeStr 1 " bind=" w
+        let bi := load64 (aux + 1608) w
+        let w := printIp bi bi
         let w := writeStr 1 "\n" w
         let w := CU.printHex "id=" (aux + 80) 32 w
         let start := nowNs w
@@ -433,7 +449,7 @@ def runLoopback (st pkt snd nod vb aux w : UInt64) : UInt64 :=
   let w := Net.random (aux + 112) 64 w
   let rt := Net.nowRtNs (aux + 32) w
   let wc := rt / 1000000
-  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb wc wc 0x7F000001 19711 wc
+  let len := Wire.buildPull snd (aux + 112) (aux + 48) (aux + 80) vb wc wc 50093 0 0x7F000001 19711 wc
   let w := Net.sendConn fdA snd len len
   let r1 := recvProcess st pkt nod vb aux fdB 0x7F000001 19711 (aux + 1472) (aux + 1504) w
   -- B -> A: PullResponse carrying B's signed ContactInfo
@@ -518,6 +534,22 @@ def lsc_main (w : UInt64) : UInt64 :=
         let v := parseIp (aux + 320) (aux + 1568) w1
         store64 (aux + 272) v v
       else ip
+    let cl := load64 (aux + 296) w
+    let w := store64 (aux + 1592) (if cl == 1 then 50093 else 7016) cl
+    let w := putPat (aux + 1408) 0x3d6465726873 6 w      -- "shred="
+    let sp := findSub (aux + 320) clen (aux + 1408) 6 w
+    let w := if sp != 0xFFFFFFFFFFFFFFFF then
+        let w1 := store64 (aux + 1568) (sp + 6) sp
+        let v := parseOctet (aux + 320) (aux + 1568) w1
+        store64 (aux + 1592) (v &&& 65535) v
+      else sp
+    let w := putPat (aux + 1408) 0x3d646e6962 5 w        -- "bind="
+    let bp := findSub (aux + 320) clen (aux + 1408) 5 w
+    let w := if bp != 0xFFFFFFFFFFFFFFFF then
+        let w1 := store64 (aux + 1568) (bp + 5) bp
+        let v := parseIp (aux + 320) (aux + 1568) w1
+        store64 (aux + 1608) v v
+      else bp
     -- Match a complete argv prefix, including the preceding NUL separator.
     let w := putPat (aux + 1408) 0x3d74726576646100 8 w
     let pos := findSub (aux + 320) clen (aux + 1408) 8 w
