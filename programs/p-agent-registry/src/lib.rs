@@ -21,8 +21,14 @@ use pinocchio::program_error::ProgramError;
 use pinocchio::pubkey::Pubkey;
 use pinocchio::ProgramResult;
 
+// Fully `no_std` on Solana: `entrypoint!` only installs a panic hook that
+// needs `std`. The SBF target needs its own `#[panic_handler]`.
 #[cfg(target_os = "solana")]
-pinocchio::entrypoint!(process_instruction);
+pinocchio::program_entrypoint!(process_instruction);
+#[cfg(target_os = "solana")]
+pinocchio::default_allocator!();
+#[cfg(target_os = "solana")]
+pinocchio::nostd_panic_handler!();
 
 pub const ID: Pubkey = [
     143, 246, 42, 220, 112, 135, 194, 100, 54, 128, 225, 69, 83, 59, 121, 226, 39, 246, 91, 169,

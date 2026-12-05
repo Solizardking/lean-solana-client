@@ -29,4 +29,4 @@ primary_region = "iad"
 # stays stopped for a human. ONE machine only: two machines voting with one
 # identity would equivocate.
 [[restart]]
-  policy = "no"
+  policy = "never"
