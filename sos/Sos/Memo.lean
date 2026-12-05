@@ -14,7 +14,7 @@ the instruction, one meta, one info) and shows, under `MemoSpec` (discharged for
 
 `checkMemoProg` pins the program to Memo v2; `checkMemo1Prog` to the legacy v1.
 
-Musebook addition (not in lean-solana-kit).
+SolanaOS Kit addition (not in lean-solana-kit).
 -/
 
 namespace Sos.Cpi

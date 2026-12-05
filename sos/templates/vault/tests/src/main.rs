@@ -1,5 +1,5 @@
 // Derived from lean-amm's tests/refprogs (Copyright 2026 MidTermDev and contributors, Apache-2.0).
-// Modified by Musebook: memo (SPL Memo v2) and lamport payment (System program) cases.
+// Modified by SolanaOS: memo (SPL Memo v2) and lamport payment (System program) cases.
 //
 // Runs build/vault.so in LiteSVM against the real SPL Token, SPL Memo v2 and System programs:
 //     cargo run --release --manifest-path tests/Cargo.toml -- build/vault.so
@@ -102,11 +102,11 @@ fn main() {
     check("unknown instruction refused", send(&mut svm, &payer, ix(op(7, 1, 6), u, user_tok, false), &[&user]).is_none());
     // SPL Memo v2
     let before = svm.get_account(&state.pubkey()).unwrap();
-    let logs = send(&mut svm, &payer, ixp(memo(b"gm from a Musebook kit program"), u, true, user_tok, false, MEMO), &[&user]);
+    let logs = send(&mut svm, &payer, ixp(memo(b"gm from a SolanaOS kit program"), u, true, user_tok, false, MEMO), &[&user]);
     check("memo: sent (CPI to SPL Memo v2)", logs.is_some());
     let logs = logs.unwrap_or_default();
     check("memo: logged by the memo program", logs.iter().any(|l| l.contains("Memo (len 30)"))
-        && logs.iter().any(|l| l.ends_with("gm from a Musebook kit program")));
+        && logs.iter().any(|l| l.ends_with("gm from a SolanaOS kit program")));
     check("memo: no account written", svm.get_account(&state.pubkey()).unwrap() == before
         && amount(&svm, user_tok) == 750);
     check("memo: invalid UTF-8 refused", send(&mut svm, &payer, ixp(memo(&[0xff, 0xfe, 0x41]), u, true, user_tok, false, MEMO), &[&user]).is_none());

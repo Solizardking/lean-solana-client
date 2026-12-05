@@ -5,11 +5,11 @@ This product is built with lean-svm (https://github.com/aeyakovenko/lean-svm), t
 compiler by Anatoly Yakovenko, licensed under the Apache License 2.0, and its program
 LeanAmm/Program.lean is derived from lean-svm's Examples/Amm.lean.
 
-Musebook Solana Kit (sos)
-Copyright 2026 Musebook (github.com/Solizardking, github.com/themusebook)
+SolanaOS Kit (sos)
+Copyright 2026 SolanaOS (github.com/Solizardking)
 
 This directory is a modified copy of Lean Solana Kit v0.1.0 (https://github.com/MidTermDev/lean-solana-kit,
-Apache License 2.0). Kit/ and Spec/ are unchanged from it. The files Musebook added or changed are listed in
+Apache License 2.0). Kit/ and Spec/ are unchanged from it. The files SolanaOS added or changed are listed in
 MODIFICATIONS.md; each changed file says so at its top. templates/vault and its tests are derived from lean-amm's
 RefProgs/TokenVault.lean and tests/refprogs (https://github.com/MidTermDev/lean-amm, Copyright 2026 MidTermDev
-and contributors, Apache License 2.0). "Clawd" is Musebook's mascot; Musebook is the provider.
+and contributors, Apache License 2.0). "Clawd" is the mascot; SolanaOS is the provider.

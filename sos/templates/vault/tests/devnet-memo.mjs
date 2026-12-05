@@ -1,4 +1,4 @@
-// Devnet test: a memo sent by a Musebook kit program (templates/vault, op 3) through SPL Memo v2.
+// Devnet test: a memo sent by a SolanaOS kit program (templates/vault, op 3) through SPL Memo v2.
 // Runs nothing on mainnet: the RPC is devnet unless you pass another, and it refuses mainnet URLs.
 //
 //   npm i @solana/web3.js@1
@@ -11,7 +11,7 @@ import { readFileSync } from 'fs';
 import { Connection, Keypair, PublicKey, Transaction, TransactionInstruction, sendAndConfirmTransaction }
   from '@solana/web3.js';
 
-const [programId, keyFile, text = 'gm from a Musebook kit program', rpc = 'https://api.devnet.solana.com'] =
+const [programId, keyFile, text = 'gm from a SolanaOS kit program', rpc = 'https://api.devnet.solana.com'] =
   process.argv.slice(2);
 if (!programId || !keyFile) { console.error('usage: node tests/devnet-memo.mjs <PROGRAM_ID> <KEYPAIR.json> [text] [rpc]'); process.exit(2); }
 if (/mainnet/.test(rpc)) { console.error('refusing a mainnet RPC: this is a devnet test'); process.exit(2); }

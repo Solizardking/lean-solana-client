@@ -1,6 +1,6 @@
 #!/bin/sh
 # sos: a Solana program in Lean, from a new project to a verified deployment (docs/sos.md, docs/getting-started.md).
-# Musebook Solana Kit. Derived from lean-solana-kit's `lsk` (Copyright MidTermDev, Apache-2.0; see NOTICE).
+# SolanaOS Kit. Derived from lean-solana-kit's `lsk` (Copyright MidTermDev, Apache-2.0; see NOTICE).
 #
 #   new <name> [program|vault]  a project from templates/ (program: a counter; vault: SPL Token vault + Memo + System)
 #   build                       check the proofs (lake build) and compile to build/<name>.so
@@ -22,7 +22,7 @@ json_str() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g' | tr '\n' ' '; }
 
 # Where the kit is: a git require (with or without subDir "sos"), a path require, or upstream lean-solana-kit.
 kitdir() {
-  for d in .lake/packages/musebook-solana-kit/sos .lake/packages/musebook-solana-kit .lake/packages/lean-solana-kit; do
+  for d in .lake/packages/solanaos-kit/sos .lake/packages/solanaos-kit .lake/packages/musebook-solana-kit/sos .lake/packages/musebook-solana-kit .lake/packages/lean-solana-kit; do
     [ -f "$d/scripts/proof-gen.mjs" ] && { echo "$d"; return; }
   done
   p=$(sed -n 's/^path = "\(.*\)"$/\1/p' lakefile.toml | head -1)

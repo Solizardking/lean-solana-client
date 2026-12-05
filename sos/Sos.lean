@@ -1,5 +1,5 @@
 /-
-Musebook Solana kit (`sos`): additions to lean-solana-kit (Copyright MidTermDev, Apache-2.0; see NOTICE).
+SolanaOS Kit (`sos`): additions to lean-solana-kit (Copyright MidTermDev, Apache-2.0; see NOTICE).
 -/
 import Sos.MemLemmas
 import Sos.CpiContents
