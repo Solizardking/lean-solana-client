@@ -4,7 +4,6 @@
 use pinocchio::account_info::AccountInfo;
 use pinocchio::entrypoint::deserialize;
 use pinocchio::program_error::ProgramError;
-use pinocchio::pubkey::Pubkey;
 use p_agent_registry::{process_instruction, ID};
 use std::mem::MaybeUninit;
 
@@ -116,7 +115,6 @@ fn load_vectors() -> Vectors {
 struct Aligned {
     ptr: *mut u8,
     layout: std::alloc::Layout,
-    len: usize,
 }
 
 impl Aligned {
@@ -125,11 +123,7 @@ impl Aligned {
         let ptr = unsafe { std::alloc::alloc_zeroed(layout) };
         assert!(!ptr.is_null());
         unsafe { std::ptr::copy_nonoverlapping(bytes.as_ptr(), ptr, bytes.len()) };
-        Self {
-            ptr,
-            layout,
-            len: bytes.len(),
-        }
+        Self { ptr, layout }
     }
 
     fn as_mut_ptr(&mut self) -> *mut u8 {
@@ -227,7 +221,6 @@ fn shared_vectors_register_empty_token_and_reject_second_bind() {
     let second = invoke(&mut demo, &bind);
     assert_eq!(second, Err(ProgramError::Custom(v.token_already_set)));
 
-    let _program: &Pubkey = &ID;
     println!("one p-token agent registered");
     println!("token field empty");
     println!("second bind rejected");

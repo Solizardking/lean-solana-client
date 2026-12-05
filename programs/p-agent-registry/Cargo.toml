@@ -12,3 +12,6 @@ path = "src/lib.rs"
 
 [dependencies]
 pinocchio = "=0.9.3"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(target_os, values("solana"))'] }
