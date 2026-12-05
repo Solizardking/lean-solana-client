@@ -16,7 +16,11 @@ variable LEAN_VOTE_LIVE=1. Default is dry-run: the signed transaction
 is built and its signature shown, but nothing is submitted and the
 local tower is not advanced.
 
-Secrets: the identity/vote seeds are read from the vulcan wallet files
+Fly: deploy/vote/ runs this with HELIUS_RPC_URL (direct JSON-RPC),
+LEAN_WALLETS_DIR (tmpfs) and LEAN_VOTE_STATE_DIR (volume) set; see
+deploy/vote/README.md.
+
+Secrets: the identity/vote seeds are read from the wallet files
 in-process and piped to the Lean binary over stdin only. They are never
 printed, logged, written to the state directory, or passed in argv.
 
@@ -37,14 +41,19 @@ import struct
 import subprocess
 import sys
 import time
+import urllib.request
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RPC_HELPER = os.path.expanduser("~/workspace/solana-rpc/helius_mainnet_rpc.py")
 LSC_VOTE = os.path.join(REPO, "out", "lsc-vote")
-WALLETS = os.path.expanduser("~/.vulcan/wallets")
-STATE_DIR = os.path.expanduser("~/.vulcan/lean-vote-state")
-IDENTITY_PK = "Bo4AgZ7XfCTZzhBSP29DP629d7Hc4ZXR4kpr2TFvuYxL"
-VOTE_PK = "9QG7ytLNGAZgzcC6s4PT2uGrjeScyzB1uxSR79Xt4ZH7"
+# Overridable for the Fly image (deploy/vote/): wallets live on tmpfs, the
+# tower state on the mounted volume.
+WALLETS = os.environ.get("LEAN_WALLETS_DIR") \
+    or os.path.expanduser("~/.vulcan/wallets")
+STATE_DIR = os.environ.get("LEAN_VOTE_STATE_DIR") \
+    or os.path.expanduser("~/.vulcan/lean-vote-state")
+IDENTITY_PK = "8iFRYZ4HFy8ehaSSNDz5ADob2hjWMUsLg62aQysU52m9"
+VOTE_PK = "5Ro2MvJRW6wx4hFtD1NzAqSug1m1p8xBh8dd9vhXvHRf"
 VOTE_RENT_LAMPORTS = 27076800          # verified on mainnet for 3762 B
 COMMISSION = 100
 MIN_IDENTITY_BALANCE = 50_000_000      # 0.05 SOL runway floor: stop voting
@@ -94,10 +103,35 @@ class FailClosed(Exception):
 
 
 # ----------------------------------------------------------------- RPC --
+def _rpc_direct(url, method, params):
+    """JSON-RPC straight to HELIUS_RPC_URL (the Fly path). The URL embeds
+    the API key, so it is never put in a log line or an error message."""
+    body = json.dumps({"jsonrpc": "2.0", "id": 1, "method": method,
+                       "params": params}).encode()
+    req = urllib.request.Request(
+        url, data=body, headers={"content-type": "application/json"})
+    with urllib.request.urlopen(req, timeout=45) as r:
+        return json.loads(r.read())
+
+
 def rpc(method, params):
-    """One call through the owner's Helius helper; one retry on transport
-    failure; anything else raises FailClosed."""
+    """One call over mainnet RPC; one retry on transport failure; anything
+    else raises FailClosed. HELIUS_RPC_URL (env) wins; otherwise the
+    owner's local Helius helper is used."""
+    url = os.environ.get("HELIUS_RPC_URL")
     for attempt in (1, 2):
+        if url:
+            try:
+                resp = _rpc_direct(url, method, params)
+            except Exception as e:  # transport or JSON failure; no URL in msg
+                if attempt == 2:
+                    raise FailClosed("RPC %s failed: %s"
+                                     % (method, type(e).__name__))
+                continue
+            if isinstance(resp, dict) and "error" in resp:
+                raise FailClosed("RPC %s error: %s" % (method, resp["error"]))
+            return resp.get("result", resp) if isinstance(resp, dict) \
+                else resp
         try:
             p = subprocess.run(
                 [sys.executable, RPC_HELPER, "--method", method,
@@ -172,15 +206,24 @@ def pubkey_of_seed(seed):
 
 
 def load_wallet(name, expected_pk):
+    """Accepts both the solana-keygen format (JSON array of 64 bytes) and
+    the older vulcan object ({"public_key": ..., "secret": [64 bytes]})."""
     path = os.path.join(WALLETS, name + ".json")
     with open(path) as f:
         w = json.load(f)
-    if w.get("public_key") != expected_pk:
-        raise FailClosed("%s: pubkey mismatch with the recorded identity"
-                         % name)
-    secret = bytes(w["secret"])
+    if isinstance(w, dict):
+        if w.get("public_key") != expected_pk:
+            raise FailClosed("%s: pubkey mismatch with the recorded identity"
+                             % name)
+        w = w["secret"]
+    if not isinstance(w, list):
+        raise FailClosed("%s: malformed wallet file" % name)
+    secret = bytes(w)
     if len(secret) != 64:
         raise FailClosed("%s: malformed secret field" % name)
+    if secret[32:64] != b58d(expected_pk):
+        raise FailClosed("%s: pubkey mismatch with the recorded identity"
+                         % name)
     seed = secret[:32]
     if pubkey_of_seed(seed) != b58d(expected_pk):
         raise FailClosed("%s: seed does not derive the recorded pubkey"

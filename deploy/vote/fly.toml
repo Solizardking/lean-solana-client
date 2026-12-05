@@ -1,0 +1,32 @@
+# Fly app for the Lean mainnet vote loop (PHASE5-SLICE2.md, deploy/vote/README.md).
+# Deploy from the repo root:  fly deploy . --config deploy/vote/fly.toml --ha=false
+# Nothing here arms voting: LEAN_VOTE_LIVE is deliberately NOT set and the default
+# command has no --live. Keys + RPC URL are secrets, set at deploy time only.
+app = "musebook-validator"     # new 8 Bit org
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"    # resolved next to this file: deploy/vote/Dockerfile
+
+[env]
+  # Secrets (never in this file):
+  #   HELIUS_RPC_URL=https://mainnet.helius-rpc.com/?api-key=REPLACE_ME
+  #   LEAN_VALIDATOR_KEYPAIR, LEAN_VOTE_KEYPAIR
+  PYTHONUNBUFFERED = "1"
+
+# No [http_service] / [[services]]: no public IP is needed (votes go out over RPC).
+
+[[mounts]]
+  source = "vote_state"        # create once: fly volumes create vote_state --size 1 --region iad --count 1
+  destination = "/data"
+  initial_size = "1gb"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
+
+# On a crash or fail-closed exit the entrypoint retries 10x, then the machine
+# stays stopped for a human. ONE machine only: two machines voting with one
+# identity would equivocate.
+[[restart]]
+  policy = "no"

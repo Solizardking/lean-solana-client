@@ -11,15 +11,27 @@ yet** — the on-chain steps wait on the dev funding the identity (see
 
 ## Identity (Stage 1)
 
-Generated 2026-11-28 following the workspace's scoped local-wallet
+**Keys regenerated 2026-12-04.** The 2026-11-28 pair (identity
+`Bo4AgZ7XfCTZzhBSP29DP629d7Hc4ZXR4kpr2TFvuYxL`, vote
+`9QG7ytLNGAZgzcC6s4PT2uGrjeScyzB1uxSR79Xt4ZH7`) could not be found anywhere on the
+box or the dev's Mac after a full-filesystem search, and neither address
+ever held a balance or an account on mainnet, so nothing is stranded.
+They were replaced by a fresh pair (solana-keygen format, 0600, in
+`~/.vulcan/wallets/`) and every reference below and in
+`scripts/vote_loop.py` now points at the new addresses. `vote_loop.py`
+accepts both the solana-keygen array format and the old vulcan object
+format, and refuses to run if a wallet file does not derive its recorded
+pubkey.
+
+Originally generated 2026-11-28 following the workspace's scoped local-wallet
 conventions (`~/.vulcan/wallets/`, 0600, directly loadable, same format
 as clawd-buyer). This is a dev-approved exception to the browser-signing
 rule, scoped to exactly these two keypairs and to voting only.
 
 | Role | Name | Public key |
 | --- | --- | --- |
-| Validator identity (node pubkey, authorized voter, authorized withdrawer, fee payer) | `lean-validator` | `Bo4AgZ7XfCTZzhBSP29DP629d7Hc4ZXR4kpr2TFvuYxL` |
-| Vote account | `lean-vote` | `9QG7ytLNGAZgzcC6s4PT2uGrjeScyzB1uxSR79Xt4ZH7` |
+| Validator identity (node pubkey, authorized voter, authorized withdrawer, fee payer) | `lean-validator` | `8iFRYZ4HFy8ehaSSNDz5ADob2hjWMUsLg62aQysU52m9` |
+| Vote account | `lean-vote` | `5Ro2MvJRW6wx4hFtD1NzAqSug1m1p8xBh8dd9vhXvHRf` |
 
 Account setup choices (Agave `create_account_with_config`):
 - One transaction: System `create_account` (space 3762 =
@@ -43,7 +55,7 @@ Verified live on mainnet (2026-11-28, via the owner's Helius helper):
 
 ## Funding checkpoint (the dev's single action)
 
-Fund the identity **`Bo4AgZ7XfCTZzhBSP29DP629d7Hc4ZXR4kpr2TFvuYxL`**
+Fund the identity **`8iFRYZ4HFy8ehaSSNDz5ADob2hjWMUsLg62aQysU52m9`**
 with **2.05 SOL**. No existing wallet funds it; the transfer is the
 dev's.
 
@@ -140,6 +152,16 @@ or switch tx from the post-vote tower — and prints `decision=`,
 Pre-funding behavior verified live 2026-11-28: `status` reads the
 cluster correctly (identity balance 0, vote account NOT CREATED);
 `run` skips cleanly; `init` refuses with the exact funding shortfall.
+
+## Running it on Fly (dry-run first)
+
+`deploy/vote/` builds the Lean binary from source and runs
+`vote_loop.py` on a small always-on Fly machine in the 8 Bit org, in
+**dry-run** by default. Keys are Fly secrets set at deploy time only
+(never in the image or repo); the RPC is `HELIUS_RPC_URL` (a Fly
+secret); the tower state lives on a 1 GB volume. See
+`deploy/vote/README.md` for the exact launch steps and the approval gate
+before `init --live`, staking and `run --live`.
 
 ## Stage 3 (after funding)
 
