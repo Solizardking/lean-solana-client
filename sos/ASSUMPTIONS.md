@@ -1,4 +1,4 @@
-# Assumptions: what the Musebook kit's CPI results rest on
+# Assumptions: what the SolanaOS Kit's CPI results rest on
 
 Every theorem below is kernel-checked and prints `[propext, Classical.choice, Quot.sound]` under `#print axioms`
 (no `sorry`, no `ofReduceBool`, no `bv_decide`/`native_decide` anywhere in `Sos/` or `templates/`).
@@ -17,7 +17,7 @@ What a theorem *assumes* is in its statement; this file lists every such assumpt
 
 ## Side by side with lean-amm `bytecode_ok` (AmmProofs/Deployed.lean)
 
-| lean-amm hypothesis | lean-amm | Musebook kit |
+| lean-amm hypothesis | lean-amm | SolanaOS Kit |
 |---|---|---|
 | `CpiSeesContents env.cpiHandler` | assumed | **proven false** of lean-svm's `defaultCpiHandler`, both the kit's and lean-amm's (`SerialInfo`) forms (`not_seesContents_default`, `not_seesContents_default_serial`). Replaced by `CpiRespects` (same conclusion, for invocations laid out as callers do), **proven** of `sosHandler` (`sos_respects`); `invoke_agree_wf` is the drop-in for `Spec.invoke_agree` |
 | `CpiLensBounded`, `CpiKeepsLens` | assumed | not used by our results; not discharged (open) |

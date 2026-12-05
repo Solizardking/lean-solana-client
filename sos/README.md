@@ -1,7 +1,7 @@
-# Musebook Solana Kit (`sos`)
+# SolanaOS Kit (`sos`)
 
 Write Solana programs in Lean, prove what they do, prove the compiled program does it too, and now prove what the
-programs they call do. Musebook's level-up of [lean-solana-kit](https://github.com/MidTermDev/lean-solana-kit)
+programs they call do. SolanaOS Lean's level-up of [lean-solana-kit](https://github.com/MidTermDev/lean-solana-kit)
 (v0.1.0, Apache-2.0, MidTermDev; see [NOTICE](NOTICE), [MODIFICATIONS.md](MODIFICATIONS.md)).
 
 ```sh
@@ -12,7 +12,7 @@ sos prove      # axioms of every theorem; the compiled bytes proven against the 
 sos hash-check dump.so   # the program on chain is the proved build
 ```
 
-What Musebook adds (details: [docs/sos.md](docs/sos.md); every assumption: [ASSUMPTIONS.md](ASSUMPTIONS.md)):
+What SolanaOS Kit adds (details: [docs/sos.md](docs/sos.md); every assumption: [ASSUMPTIONS.md](ASSUMPTIONS.md)):
 
 * a Lean model of the programs a Solana program calls (System, SPL Token, Token-2022, SPL Memo, Agave's signer rule),
   with every CPI hypothesis lean-solana-kit and lean-amm assume **proven** of it;

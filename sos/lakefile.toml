@@ -1,6 +1,6 @@
-# Musebook Solana Kit (sos): Solana programs in Lean, proven at the source and at the bytecode.
+# SolanaOS Kit (sos): Solana programs in Lean, proven at the source and at the bytecode.
 # Derived from MidTermDev/lean-solana-kit v0.1.0 (Apache-2.0); see NOTICE and MODIFICATIONS.md.
-name = "musebook-solana-kit"
+name = "solanaos-kit"
 version = "0.2.0"
 defaultTargets = ["Kit", "Spec", "Sos"]
 
@@ -21,7 +21,7 @@ name = "Spec"
 globs = ["Spec.+"]
 moreLeanArgs = ["--tstack=1048576"]
 
-# Musebook's additions: a CPI handler model (System, SPL Token, Token-2022, Memo, Agave's signer rule) with the
+# SolanaOS Kit additions: a CPI handler model (System, SPL Token, Token-2022, Memo, Agave's signer rule) with the
 # kit's CPI hypotheses discharged, the contents property the kit's CpiSeesContents fails for lean-svm's handler,
 # System transfer and Memo building blocks (docs/sos.md, ASSUMPTIONS.md).
 [[lean_lib]]

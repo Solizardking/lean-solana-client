@@ -268,7 +268,7 @@ file out/pingpong   # ELF 64-bit LSB executable, statically linked
 
 [MidTermDev/lean-Solana-client](https://github.com/MidTermDev/lean-Solana-client) (MIT) was the architecture guide for P2: its syscall-wrapper layer, wire fuzzing and lib layering. No code was copied. agave's `solana-tls-utils` (Apache-2.0) defined the TPU client-cert layout, which was re-encoded rather than copied. aioquic, quinn and solana-test-validator served as interop peers.
 
-## Solana programs in Lean: `sos/` (Musebook Solana Kit)
+## Solana programs in Lean: `sos/` (SolanaOS Kit)
 
 [`sos/`](sos/README.md) is a Lean package for writing on-chain Solana programs in Lean and proving them, built on
 MidTermDev's lean-solana-kit v0.1.0 (Apache-2.0, attribution in `sos/NOTICE`). It adds a Lean model of the programs
