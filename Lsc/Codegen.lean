@@ -18,8 +18,6 @@ structure FnCtx where
   bodyLbl  : Nat
   /-- var idx → register (linear scan); absent ⇒ stack slot -/
   homes    : Std.HashMap Nat Nat := {}
-  /-- registers this function uses (saved/restored: callee-saved ABI) -/
-  used     : Array Nat := #[]
   /-- registers saved in the prologue / restored in every epilogue -/
   saved    : Array Nat := #[]
   /-- rbp displacement of the callee-save area / syscall-save area -/
@@ -66,27 +64,38 @@ def loc (f : FnCtx) (v : VarId) : Int :=
   | some k => 16 + 8 * (k : Int)
   | none   => -8 * (v.idx : Int)
 
-def loadVar (f : FnCtx) (r : Reg) (v : VarId) : CG Unit :=
+/-- True when rax already holds `v` here: the previous instruction was `storeVar v` from rax and
+    no label is bound at this position (so straight-line fallthrough is the only way in). -/
+def raxHolds (v : VarId) : CG Bool := do
+  let a := (← get).asm
+  return a.raxHolds == some (a.code.size, v.idx) && a.lastBind != some a.code.size
+
+def loadVar (f : FnCtx) (r : Reg) (v : VarId) : CG Unit := do
+  if r == rax && (← raxHolds v) then return
   match f.homes.get? v.idx with
   | some s => if s == r then pure () else asm (movRR r s)
   | none => asm (loadQ r rbp (loc f v))
 def loadArg (f : FnCtx) (r : Reg) : Arg → CG Unit
   | .var v => loadVar f r v
   | .erased => asm (movRI r 1)
-def storeVar (f : FnCtx) (v : VarId) (r : Reg := rax) : CG Unit :=
+def storeVar (f : FnCtx) (v : VarId) (r : Reg := rax) : CG Unit := do
   match f.homes.get? v.idx with
   | some s => if s == r then pure () else asm (movRR s r)
   | none => asm (storeQ rbp (loc f v) r)
+  if r == rax then
+    modify fun st => { st with asm := { st.asm with raxHolds := some (st.asm.code.size, v.idx) } }
 
 def argVar (f : FnCtx) (ys : Array Arg) (i : Nat) (r : Reg) : CG Unit := loadArg f r ys[i]!
 
-/-- A literal immediate argument: `ys[i]` must be a scalar-literal var. -/
-def litArg (f : FnCtx) (c : Name) (ys : Array Arg) (i : Nat) (what : String) : CG Nat := do
-  match ys[i]! with
-  | .var v => match f.consts.get? v.idx with
-    | some n => pure n
-    | none => fail s!"{c}: {what} must be a literal"
-  | _ => fail s!"{c}: {what} must be a literal"
+/-- The register holding `v`: its allocated home if it has one (no code), else `scratch`
+    after loading it there. Used where the value is only read (base/src operands). -/
+def regVar (f : FnCtx) (scratch : Reg) (v : VarId) : CG Reg :=
+  match f.homes.get? v.idx with
+  | some r => pure r
+  | none => do asm (loadQ scratch rbp (loc f v)); pure scratch
+def regArg (f : FnCtx) (scratch : Reg) : Arg → CG Reg
+  | .var v => regVar f scratch v
+  | .erased => do asm (movRI scratch 1); pure scratch
 
 def widthOf (pfx : String) : Option Nat :=
   match pfx with
@@ -108,6 +117,16 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   let .str (.str .anonymous pre) op := c | return false
   let some w := widthOf pre | return false
   let bin (k : CG Unit) : CG Bool := do argVar f ys 0 rax; argVar f ys 1 rcx; k; return true
+  -- rax := rax op ys[1], reading ys[1] straight from its home register, or from its stack
+  -- slot as a memory operand (km), instead of copying it into rcx first
+  let binR (k : Reg → AsmM Unit) (km : Reg → Int → AsmM Unit) : CG Bool := do
+    argVar f ys 0 rax
+    match ys[1]! with
+    | .var v => match f.homes.get? v.idx with
+      | some r => asm (k r)
+      | none => asm (km rbp (loc f v))
+    | .erased => asm do movRI rcx 1; k rcx
+    return true
   let immOf : Option Nat := match ys[1]?.getD .erased with
     | .var v => f.consts.get? v.idx
     | .erased => none
@@ -118,18 +137,18 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
     | none => slow
   let truncTo (w : Nat) : CG Bool := do argVar f ys 0 rax; asm (truncRax w); return true
   match op with
-  | "add" => binI (fun n => do addRI rax n; truncRax w) (bin (asm do addRR rax rcx; truncRax w))
-  | "sub" => binI (fun n => do subRI rax n; truncRax w) (bin (asm do subRR rax rcx; truncRax w))
-  | "land" => binI (fun n => andRI rax n) (bin (asm (andRR rax rcx)))
-  | "lor"  => binI (fun n => orRI rax n) (bin (asm (orRR rax rcx)))
-  | "xor"  => binI (fun n => xorRI rax n) (bin (asm (xorRR rax rcx)))
+  | "add" => binI (fun n => do addRI rax n; truncRax w) (binR (fun r => do addRR rax r; truncRax w) (fun b d => do addRM rax b d; truncRax w))
+  | "sub" => binI (fun n => do subRI rax n; truncRax w) (binR (fun r => do subRR rax r; truncRax w) (fun b d => do subRM rax b d; truncRax w))
+  | "land" => binI (fun n => andRI rax n) (binR (andRR rax) (andRM rax))
+  | "lor"  => binI (fun n => orRI rax n) (binR (orRR rax) (orRM rax))
+  | "xor"  => binI (fun n => xorRI rax n) (binR (xorRR rax) (xorRM rax))
   | "shiftLeft" =>
       binI (fun n => do shlI rax (n.toNat % w); truncRax w) (bin (asm do andRI rcx (w-1); shlCl rax; truncRax w))
   | "shiftRight" => binI (fun n => shrI rax (n.toNat % w)) (bin (asm do andRI rcx (w-1); shrCl rax))
-  | "decEq" => binI (fun n => do cmpRI rax n; setccRax ccE) (bin (asm do cmpRR rax rcx; setccRax ccE))
-  | "decLt" => binI (fun n => do cmpRI rax n; setccRax ccB) (bin (asm do cmpRR rax rcx; setccRax ccB))
-  | "decLe" => binI (fun n => do cmpRI rax n; setccRax ccBE) (bin (asm do cmpRR rax rcx; setccRax ccBE))
-  | "mul" => bin (asm do imulRR rax rcx; truncRax w)
+  | "decEq" => binI (fun n => do cmpRI rax n; setccRax ccE) (binR (fun r => do cmpRR rax r; setccRax ccE) (fun b d => do cmpRM rax b d; setccRax ccE))
+  | "decLt" => binI (fun n => do cmpRI rax n; setccRax ccB) (binR (fun r => do cmpRR rax r; setccRax ccB) (fun b d => do cmpRM rax b d; setccRax ccB))
+  | "decLe" => binI (fun n => do cmpRI rax n; setccRax ccBE) (binR (fun r => do cmpRR rax r; setccRax ccBE) (fun b d => do cmpRM rax b d; setccRax ccBE))
+  | "mul" => binR (fun r => do imulRR rax r; truncRax w) (fun b d => do imulRM rax b d; truncRax w)
   | "div" => bin (asm do
       let z ← newLabel; let e ← newLabel
       testRR rcx rcx; jcc ccE z; xorRR rdx rdx; divR rcx; jmp e
@@ -242,25 +261,55 @@ def lowerArray (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
 
 def sysRegs : Array Reg := #[rdi, rsi, rdx, r10, r8, r9]
 
-/-- Generic syscall: `vals[i]` leaves syscall arg i in rax. Allocated registers that the syscall
-    ABI overwrites (rdi rsi r8 r9 r10) are saved to the frame and restored; rax = result. -/
-def emitSyscallWith (f : FnCtx) (nr : Nat) (vals : Array (CG Unit)) : CG Unit := do
+/-- Allocated registers that the syscall ABI overwrites (rdi rsi r8 r9 r10) are saved to the
+    frame around `k` and restored after it. -/
+def withSysSave (f : FnCtx) (k : CG Unit) : CG Unit := do
   let clob := Lsc.RA.allocatable.filter (fun r => sysRegs.contains r)
   for r in clob do asm (storeQ rbp (f.sysBase - 8 * (r : Int)) r)
+  k
+  for r in clob do asm (loadQ r rbp (f.sysBase - 8 * (r : Int)))
+
+/-- Generic syscall: `vals[i]` leaves syscall arg i in rax; rax = result. -/
+def emitSyscallWith (f : FnCtx) (nr : Nat) (vals : Array (CG Unit)) : CG Unit := withSysSave f do
   for v in vals do v; asm (push rax)
   for i in (List.range vals.size).reverse do asm (pop sysRegs[i]!)
   asm do movRI rax nr; syscall
-  for r in clob do asm (loadQ r rbp (f.sysBase - 8 * (r : Int)))
 
-def emitSyscall (f : FnCtx) (ys : Array Arg) : CG Unit := do
-  -- syscall6 n a1..a6 w : number may be dynamic
-  let clob := Lsc.RA.allocatable.filter (fun r => sysRegs.contains r)
-  for r in clob do asm (storeQ rbp (f.sysBase - 8 * (r : Int)) r)
+/-- syscall6 n a1..a6 w : the number may be dynamic. -/
+def emitSyscall (f : FnCtx) (ys : Array Arg) : CG Unit := withSysSave f do
   for i in [1:7] do argVar f ys i rax; asm (push rax)
   argVar f ys 0 rax; asm (movRR r11 rax)
   for i in (List.range 6).reverse do asm (pop sysRegs[i]!)
   asm do movRR rax r11; syscall
-  for r in clob do asm (loadQ r rbp (f.sysBase - 8 * (r : Int)))
+
+/-- A literal (constant) argument `ys[i]`, else fail with "`c`: `what` must be a literal". -/
+def litArg (f : FnCtx) (c : Name) (ys : Array Arg) (i : Nat) (what : String) : CG Nat :=
+  match ys[i]! with
+  | .var v => match f.consts.get? v.idx with
+    | some n => pure n
+    | none => fail s!"{c}: {what} must be a literal"
+  | _ => fail s!"{c}: {what} must be a literal"
+
+/-- A literal vector-register argument v0..v15. -/
+def vecReg (f : FnCtx) (c : Name) (ys : Array Arg) (i : Nat) : CG Nat := do
+  match ys[i]? with
+  | some (.var v) => match f.consts.get? v.idx with
+    | some n => if n < 16 then pure n else fail s!"{c}: vector register {n} out of range"
+    | none => fail s!"{c}: argument {i} must be a literal"
+  | _ => fail s!"{c}: argument {i} must be a literal"
+
+/-- A memory argument: folds `b + k` into [b + k]; uses b's register when it has one, else rcx. -/
+def vecMem (f : FnCtx) (c : Name) (ys : Array Arg) (i : Nat) : CG (Reg × Int) := do
+  let (v, d) : Option VarId × Int := match ys[i]! with
+    | .var a => match f.addrs.get? a.idx with
+      | some (b, kk) => (some b, kk)
+      | none => (some a, 0)
+    | .erased => (none, 0)
+  match v with
+  | some b => match f.homes.get? b.idx with
+    | some r => return (r, d)
+    | none => do loadVar f rcx b; return (rcx, d)
+  | none => fail s!"{c}: bad address"
 
 /- Lowering for the SIMD2 intrinsic families (xmm forms, VAES/VPCLMUL 256, AVX-512 EVEX,
    SHA-NI), split out of `lowerIntrinsic` so its match stays small enough to elaborate.
@@ -352,6 +401,61 @@ def lowerSimdNew (f : FnCtx) (c : Name) (op : String) (ys : Array Arg)
       asm (sha256msg2m r b d)
   | _ => fail s!"lowerSimdNew: unknown op {c}"
 
+/-- AVX2 / SSE / AVX-512 / SHA-NI vector intrinsics on explicit vector registers (ymm/xmm/zmm).
+    Register operands must be literals; the last argument is the token, returned unchanged. -/
+def vecOps : List String := [
+  "vload", "vload128", "vstore", "vstore128", "vbcast32", "vadd32", "vadd64", "vxor", "vand",
+  "vor", "vandn", "vshufb", "vadd32m", "vsrl32", "vsll32", "vsrl64", "vsll64",
+  "vaesenc", "vaesenclast", "vaesencm", "vaesenclastm", "vxor128m", "vclmul",
+  "vadd32x", "vadd32xm", "vshufbx", "vsrl32x", "vsll32x", "vshufd", "vpalignr", "vunpacklo64", "vunpackhi64",
+  "vaesenc256", "vaesenclast256", "vaesenc256m", "vaesenclast256m", "vclmul256",
+  "vload512", "vstore512", "vbcast32z", "vbcast64z", "vadd32z", "vadd64z", "vsub64z",
+  "vxorz", "vandz", "vorz", "vandnz", "vshufbz", "vpermq",
+  "vsrl32z", "vsll32z", "vsrl64z", "vsll64z", "vmadd52lo", "vmadd52hi",
+  "vaesencz", "vaesenclastz", "vclmulz",
+  "sha256rnds2", "sha256rnds2m", "sha256msg1", "sha256msg2", "sha256msg2m"]
+
+def lowerVec (f : FnCtx) (c : Name) (op : String) (ys : Array Arg) : CG Unit := do
+  let k := vecReg f c ys
+  let memArg := vecMem f c ys
+  match op with
+  | "vload" | "vload128" | "vbcast32" => do
+      let r ← k 0; let (b, d) ← memArg 1
+      asm (if op == "vbcast32" then vBcast32 r b d else vLoad (if op == "vload" then 1 else 0) r b d)
+  | "vstore" | "vstore128" => do
+      let r ← k 0; let (b, d) ← memArg 1
+      asm (vStore (if op == "vstore" then 1 else 0) r b d)
+  | "vadd32m" => do
+      let r ← k 0; let a ← k 1; let (b, d) ← memArg 2
+      asm (vRM 1 1 1 0xFE r a b d)
+  | "vaesencm" | "vaesenclastm" | "vxor128m" => do
+      let r ← k 0; let a ← k 1; let (b, d) ← memArg 2
+      asm (match op with
+        | "vaesencm" => vRM 2 1 0 0xDC r a b d
+        | "vaesenclastm" => vRM 2 1 0 0xDD r a b d
+        | _ => vRM 1 1 0 0xEF r a b d)
+  | "vaesenc" | "vaesenclast" => do
+      let r ← k 0; let a ← k 1; let b ← k 2
+      asm (vRRR 2 1 0 (if op == "vaesenc" then 0xDC else 0xDD) r a b)
+  | "vclmul" => do
+      let r ← k 0; let a ← k 1; let b ← k 2
+      let n ← litArg f c ys 3 "imm"
+      asm (do vRRR 3 1 0 0x44 r a b; byte (n % 256))
+  | "vsrl32" | "vsll32" | "vsrl64" | "vsll64" => do
+      let r ← k 0; let a ← k 1
+      let n ← litArg f c ys 2 "shift"
+      let (opc, ext) := match op with
+        | "vsrl32" => (0x72, 2) | "vsll32" => (0x72, 6) | "vsrl64" => (0x73, 2) | _ => (0x73, 6)
+      asm (vShiftI opc ext r a n)
+  | "vadd32" | "vadd64" | "vxor" | "vand" | "vor" | "vandn" | "vshufb" => do
+      let r ← k 0; let a ← k 1; let b ← k 2
+      let (mm, opc) := match op with
+        | "vadd32" => (1, 0xFE) | "vadd64" => (1, 0xD4) | "vxor" => (1, 0xEF) | "vand" => (1, 0xDB)
+        | "vor" => (1, 0xEB) | "vandn" => (1, 0xDF) | _ => (2, 0x00)   -- vshufb
+      asm (vRRR mm 1 1 opc r a b)
+  | _ => lowerSimdNew f c op ys k memArg
+  argVar f ys (ys.size - 1) rax
+
 /- Compiler intrinsics: Lean declares them as `@[extern "lsc_*"] opaque LSC.*`. -/
 set_option maxHeartbeats 1600000 in
 def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
@@ -371,6 +475,9 @@ def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   let ld (w : Nat) : CG Bool := do let (b, k) ← addr rcx; asm (loadW w rax b k); return true
   let st (w : Nat) : CG Bool := do
     argVar f ys 1 rdx; let (b, k) ← addr rcx; asm (storeW w b k rdx); argVar f ys 2 rax; return true
+  if vecOps.contains op then
+    lowerVec f c op ys
+    return true
   match op with
   | "syscall6" => emitSyscall f ys; return true
   | "load8" => ld 8 | "load16" => ld 16 | "load32" => ld 32 | "load64" => ld 64
@@ -409,81 +516,6 @@ def lowerIntrinsic (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
       asm xgetbv
       asm (do shlI rdx 32; orRR rax rdx)
       asm (pop rdx)
-      return true
-  -- AVX2 / SSE vector intrinsics on explicit vector registers v0..v15 (ymm/xmm). Register
-  -- operands must be literals; the last argument is the token, returned unchanged.
-  | "vload" | "vload128" | "vstore" | "vstore128" | "vbcast32" | "vadd32" | "vadd64" | "vxor" | "vand"
-  | "vor" | "vandn" | "vshufb" | "vadd32m" | "vsrl32" | "vsll32" | "vsrl64" | "vsll64"
-  | "vaesenc" | "vaesenclast" | "vaesencm" | "vaesenclastm" | "vxor128m" | "vclmul"
-  | "vadd32x" | "vadd32xm" | "vshufbx" | "vsrl32x" | "vsll32x" | "vshufd" | "vpalignr" | "vunpacklo64" | "vunpackhi64"
-  | "vaesenc256" | "vaesenclast256" | "vaesenc256m" | "vaesenclast256m" | "vclmul256"
-  | "vload512" | "vstore512" | "vbcast32z" | "vbcast64z" | "vadd32z" | "vadd64z" | "vsub64z"
-  | "vxorz" | "vandz" | "vorz" | "vandnz" | "vshufbz" | "vpermq"
-  | "vsrl32z" | "vsll32z" | "vsrl64z" | "vsll64z" | "vmadd52lo" | "vmadd52hi"
-  | "vaesencz" | "vaesenclastz" | "vclmulz"
-  | "sha256rnds2" | "sha256rnds2m" | "sha256msg1" | "sha256msg2" | "sha256msg2m" => do
-      let k (i : Nat) : CG Nat := do
-        match ys[i]? with
-        | some (.var v) => match f.consts.get? v.idx with
-          | some n => if n < 16 then pure n else fail s!"{c}: vector register {n} out of range"
-          | none => fail s!"{c}: argument {i} must be a literal"
-        | _ => fail s!"{c}: argument {i} must be a literal"
-      let memArg (i : Nat) : CG (Reg × Int) := do
-        let (v, d) : Option VarId × Int := match ys[i]! with
-          | .var a => match f.addrs.get? a.idx with
-            | some (b, kk) => (some b, kk)
-            | none => (some a, 0)
-          | .erased => (none, 0)
-        match v with
-        | some b => match f.homes.get? b.idx with
-          | some r => return (r, d)
-          | none => do loadVar f rcx b; return (rcx, d)
-        | none => fail s!"{c}: bad address"
-      let tokI := ys.size - 1
-      match op with
-      | "vload" | "vload128" | "vbcast32" => do
-          let r ← k 0; let (b, d) ← memArg 1
-          asm (if op == "vbcast32" then vBcast32 r b d else vLoad (if op == "vload" then 1 else 0) r b d)
-      | "vstore" | "vstore128" => do
-          let r ← k 0; let (b, d) ← memArg 1
-          asm (vStore (if op == "vstore" then 1 else 0) r b d)
-      | "vadd32m" => do
-          let r ← k 0; let a ← k 1; let (b, d) ← memArg 2
-          asm (vRM 1 1 1 0xFE r a b d)
-      | "vaesencm" | "vaesenclastm" | "vxor128m" => do
-          let r ← k 0; let a ← k 1; let (b, d) ← memArg 2
-          asm (match op with
-            | "vaesencm" => vRM 2 1 0 0xDC r a b d
-            | "vaesenclastm" => vRM 2 1 0 0xDD r a b d
-            | _ => vRM 1 1 0 0xEF r a b d)
-      | "vaesenc" | "vaesenclast" => do
-          let r ← k 0; let a ← k 1; let b ← k 2
-          asm (vRRR 2 1 0 (if op == "vaesenc" then 0xDC else 0xDD) r a b)
-      | "vclmul" => do
-          let r ← k 0; let a ← k 1; let b ← k 2
-          let n ← litArg f c ys 3 "imm"
-          asm (do vRRR 3 1 0 0x44 r a b; byte (n % 256))
-      | "vsrl32" | "vsll32" | "vsrl64" | "vsll64" => do
-          let r ← k 0; let a ← k 1
-          let n ← litArg f c ys 2 "shift"
-          let (opc, ext) := match op with
-            | "vsrl32" => (0x72, 2) | "vsll32" => (0x72, 6) | "vsrl64" => (0x73, 2) | _ => (0x73, 6)
-          asm (vShiftI opc ext r a n)
-      | "vadd32x" | "vadd32xm" | "vshufbx" | "vsrl32x" | "vsll32x" | "vshufd" | "vpalignr" | "vunpacklo64" | "vunpackhi64"
-      | "vaesenc256" | "vaesenclast256" | "vaesenc256m" | "vaesenclast256m" | "vclmul256"
-      | "vload512" | "vstore512" | "vbcast32z" | "vbcast64z" | "vadd32z" | "vadd64z" | "vsub64z"
-      | "vxorz" | "vandz" | "vorz" | "vandnz" | "vshufbz" | "vpermq"
-      | "vsrl32z" | "vsll32z" | "vsrl64z" | "vsll64z" | "vmadd52lo" | "vmadd52hi"
-      | "vaesencz" | "vaesenclastz" | "vclmulz"
-      | "sha256rnds2" | "sha256rnds2m" | "sha256msg1" | "sha256msg2" | "sha256msg2m" => do
-          lowerSimdNew f c op ys k memArg
-      | _ => do
-          let r ← k 0; let a ← k 1; let b ← k 2
-          let (mm, opc) := match op with
-            | "vadd32" => (1, 0xFE) | "vadd64" => (1, 0xD4) | "vxor" => (1, 0xEF) | "vand" => (1, 0xDB)
-            | "vor" => (1, 0xEB) | "vandn" => (1, 0xDF) | _ => (2, 0x00)   -- vshufb
-          asm (vRRR mm 1 1 opc r a b)
-      argVar f ys tokI rax
       return true
   | "bswap32" => do argVar f ys 0 rax; asm (bswap32 rax); return true
   | "bswap64" => do argVar f ys 0 rax; asm (bswap64 rax); return true
@@ -530,7 +562,7 @@ def emitCtor (f : FnCtx) (i : CtorInfo) (ys : Array Arg) : CG Unit := do
   let hdr := 1 ||| (i.size <<< 48) ||| (i.cidx <<< 56)
   asm do movRI rcx hdr; storeQ rax 0 rcx
   for j in [0:ys.size] do
-    loadArg f rcx ys[j]!; asm (storeQ rax (8 + 8 * j) rcx)
+    let r ← regArg f rcx ys[j]!; asm (storeQ rax (8 + 8 * j) r)
 
 def lowerExpr (f : FnCtx) (ty : IRType) : IR.Expr → CG Unit
   | .lit (.num n) => do
@@ -559,11 +591,10 @@ def lowerExpr (f : FnCtx) (ty : IRType) : IR.Expr → CG Unit
   | .ctor i ys => emitCtor f i ys
   | .reuse _ i _ ys => emitCtor f i ys     -- no RC ⇒ never reuse in place, always fresh
   | .reset _ _ => asm (movRI rax 1)        -- "not exclusive" (box 0)
-  | .proj i x => do loadVar f rcx x; asm (loadQ rax rcx (8 + 8*i))
-  | .uproj i x => do loadVar f rcx x; asm (loadQ rax rcx (8 + 8*i))
+  | .proj i x | .uproj i x => do let b ← regVar f rcx x; asm (loadQ rax b (8 + 8*i))
   | .sproj n off x => do
       let some w := tyWidth ty | fail s!"sproj of type {format ty} unsupported"
-      loadVar f rcx x; asm (loadW w rax rcx (8 + 8*n + off))
+      let b ← regVar f rcx x; asm (loadW w rax b (8 + 8*n + off))
   | .box bty x => do
       match bty with
       | .uint8 | .uint16 | .uint32 => do loadVar f rax x; asm do shlI rax 1; orRI rax 1
@@ -588,7 +619,7 @@ def lowerExpr (f : FnCtx) (ty : IRType) : IR.Expr → CG Unit
       asm do leaRip rcx l; storeQ rax 8 rcx
       asm do movRI rcx (ar ||| (ys.size <<< 16)); storeQ rax 16 rcx
       for j in [0:ys.size] do
-        loadArg f rcx ys[j]!; asm (storeQ rax (24 + 8 * j) rcx)
+        let r ← regArg f rcx ys[j]!; asm (storeQ rax (24 + 8 * j) r)
   | .ap x ys => do
       -- apply(clo, n, a0..a(n-1)) : backend-emitted generic apply (under/exact/over-application)
       let l ← funLabel applyName
@@ -638,7 +669,15 @@ partial def emitBody (f : FnCtx) : FnBody → CG Unit
       parallelAssign f f.params ys; asm (jmp f.bodyLbl)
     else do
       lowerExpr f ty (.fap c ys); storeVar f x; asm (epilogueF f)
-  | .vdecl x ty e b => do lowerExpr f ty e; storeVar f x; emitBody f b
+  | .vdecl x ty e b => do
+      match e, f.homes.get? x.idx with
+      | .lit (.num n), some r =>   -- scalar/boxed literal straight into its home register
+        match ty with
+        | .object | .tobject | .tagged =>
+          if n < 2^62 then asm (movRI r (2*n+1)) else fail "big Nat literal unsupported"
+        | _ => asm (movRI r n)
+      | _, _ => do lowerExpr f ty e; storeVar f x
+      emitBody f b
   | .jdecl j xs v b => do
       let l ← asm newLabel
       modify fun s => { s with jps := s.jps.insert j.idx (l, xs) }
@@ -647,11 +686,13 @@ partial def emitBody (f : FnCtx) : FnBody → CG Unit
   | .jmp j ys => do
       let some (l, xs) := (← get).jps.get? j.idx | fail "unknown join point"
       parallelAssign f xs ys; asm (jmp l)
-  | .set x i y b => do loadVar f rcx x; loadArg f rdx y; asm (storeQ rcx (8+8*i) rdx); emitBody f b
-  | .uset x i y b => do loadVar f rcx x; loadVar f rdx y; asm (storeQ rcx (8+8*i) rdx); emitBody f b
+  | .set x i y b => do
+      let bx ← regVar f rcx x; let ry ← regArg f rdx y; asm (storeQ bx (8+8*i) ry); emitBody f b
+  | .uset x i y b => do
+      let bx ← regVar f rcx x; let ry ← regVar f rdx y; asm (storeQ bx (8+8*i) ry); emitBody f b
   | .sset x n off y ty b => do
       let some w := tyWidth ty | fail s!"sset of {format ty} unsupported"
-      loadVar f rcx x; loadVar f rdx y; asm (storeW w rcx (8+8*n+off) rdx); emitBody f b
+      let bx ← regVar f rcx x; let ry ← regVar f rdx y; asm (storeW w bx (8+8*n+off) ry); emitBody f b
   | .setTag x cidx b => do loadVar f rcx x; asm (do movRI rdx cidx; store8 rcx 7 rdx); emitBody f b
   | .inc _ _ _ _ b | .dec _ _ _ _ b | .del _ b => emitBody f b   -- no RC: arena lifetime
   | .ret a => do loadArg f rax a; asm (epilogueF f)
@@ -661,7 +702,7 @@ partial def emitBody (f : FnCtx) : FnBody → CG Unit
       match xty with
       | .object | .tobject | .tagged => asm do
           let tg ← newLabel; let dn ← newLabel
-          movRR rcx rax; andRI rcx 1; testRR rcx rcx; jcc ccNE tg
+          movRR rcx rax; andRI rcx 1; jcc ccNE tg   -- `and` sets ZF itself
           load8 rax rax 7; jmp dn
           bind tg; shrI rax 1; bind dn
       | _ => pure ()
@@ -671,7 +712,7 @@ partial def emitBody (f : FnCtx) : FnBody → CG Unit
         match a with
         | .ctor info b => do
             let l ← asm newLabel
-            asm do movRI rcx info.cidx; cmpRR rax rcx; jcc ccE l
+            asm do cmpRI rax info.cidx; jcc ccE l
             targets := targets.push (l, b)
         | .default b => dflt := some b
       match dflt with
@@ -685,15 +726,6 @@ partial def maxVarBody : FnBody → Nat
   | .case _ _ _ alts => alts.foldl (fun m a => max m (maxVarBody a.body)) 0
   | .ret _ | .jmp .. | .unreachable => 0
   | b => maxVarBody b.body
-
-partial def hasSyscall : FnBody → Bool
-  | .vdecl _ _ (.fap c _) b =>
-    [`LSC.syscall6, `LSC.futexWait, `LSC.futexWake, `LSC.writeStr].contains c || hasSyscall b
-  | .vdecl _ _ _ b => hasSyscall b
-  | .jdecl _ _ v b => hasSyscall v || hasSyscall b
-  | .case _ _ _ alts => alts.any (fun a => hasSyscall a.body)
-  | .ret _ | .jmp .. | .unreachable => false
-  | b => hasSyscall b.body
 
 /-- Generic closure application, emitted by the backend (the analogue of lean_apply_n).
     Stack: [rbp+16]=closure, [rbp+24]=n, [rbp+32+8i]=arg i. Uses rbx r12-r15 (saved). -/
@@ -765,18 +797,15 @@ def emitFn (n : Name) : CG Unit := do
   let l ← funLabel n
   let bl ← asm newLabel
   let homes := if (← get).useRA then Lsc.RA.allocate n xs body else {}
-  let used0 := Lsc.RA.allocatable.filter (fun r => homes.toList.any (·.2 == r))
-  -- syscall argument setup overwrites rdi rsi r8 r9 r10: those are callee-saved in our ABI,
-  -- so a function containing a syscall must preserve them for its caller too.
-  -- (syscall sites save/restore every allocatable register the syscall ABI overwrites, so a
-  --  function only needs to preserve the registers it allocates)
-  let saveSet := used0
+  -- callee-saved ABI: a function preserves exactly the registers it allocates (syscall sites
+  -- save/restore the allocatable registers the syscall ABI overwrites themselves; withSysSave)
+  let saveSet := Lsc.RA.allocatable.filter (fun r => homes.toList.any (·.2 == r))
   let mv := maxVarBody body + xs.foldl (fun m p => max m p.x.idx) 0 + 1
   let saveBase : Int := -8 * (mv : Int)            -- slots for r = 0..15 below var slots
   let sysBase : Int := saveBase - 8 * 16
   let frame := ((mv + 34) * 8 + 15) / 16 * 16
   let (consts, addrs) := Lsc.RA.scanDefs body
-  let f : FnCtx := { name := n, params := xs, bodyLbl := bl, homes, used := used0, saved := saveSet, saveBase, sysBase, consts, addrs }
+  let f : FnCtx := { name := n, params := xs, bodyLbl := bl, homes, saved := saveSet, saveBase, sysBase, consts, addrs }
   asm do bind l; push rbp; movRR rbp rsp; subRI rsp frame
   for r in saveSet do asm (storeQ rbp (saveBase - 8 * (r : Int)) r)
   for k in [0:xs.size] do

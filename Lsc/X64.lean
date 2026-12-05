@@ -25,6 +25,12 @@ structure AsmState where
   labels : Std.HashMap Nat Nat := {}
   /-- (position of rel32 field, target label) ; rel computed from end of field -/
   fixups : Array (Nat × Nat) := #[]
+  /-- (code position, var id): rax is known to hold that var exactly at this position -/
+  raxHolds : Option (Nat × Nat) := none
+  /-- position of the most recent `bind` (a jump target: nothing is known about rax there) -/
+  lastBind : Option Nat := none
+  /-- (end position, label) of a `jmp label` that is the last instruction emitted -/
+  lastJmp : Option (Nat × Nat) := none
 
 abbrev AsmM := StateT AsmState (Except String)
 
@@ -38,9 +44,17 @@ def le64 (u : Nat) : AsmM Unit := do
 def pos : AsmM Nat := return (← get).code.size
 
 def newLabel : AsmM Nat := modifyGet fun s => (s.nextLabel, { s with nextLabel := s.nextLabel + 1 })
+/-- Bind label `l` here. If the instruction just emitted is `jmp l` (a jump to the very next
+    instruction) and no label is bound after it, that jmp is deleted first: falling through is
+    the same control flow. (Labels bound at the jmp itself then land on `l`'s code, which is
+    exactly where the jmp sent them.) -/
 def bind (l : Nat) : AsmM Unit := do
+  let s ← get
+  let p := s.code.size
+  if s.lastJmp == some (p, l) && s.lastBind != some p && s.fixups.back? == some (p - 4, l) then
+    set { s with code := s.code.extract 0 (p - 5), fixups := s.fixups.pop, lastJmp := none }
   let p ← pos
-  modify fun s => { s with labels := s.labels.insert l p }
+  modify fun s => { s with labels := s.labels.insert l p, lastBind := some p }
 def rel32To (l : Nat) : AsmM Unit := do
   let p ← pos
   modify fun s => { s with fixups := s.fixups.push (p, l) }
@@ -48,25 +62,45 @@ def rel32To (l : Nat) : AsmM Unit := do
 
 def rex (w : Bool) (r x b : Nat) : Nat :=
   0x40 ||| (if w then 8 else 0) ||| ((r >>> 3) <<< 2) ||| ((x >>> 3) <<< 1) ||| (b >>> 3)
+/-- REX for a non-64-bit operation: omitted when no register is r8..r15 (a bare 0x40 is a no-op
+    there). Not for byte-register operands, where 0x40 selects sil/dil instead of dh/bh. -/
+def rexOpt (r x b : Nat) : List Nat := if r < 8 && x < 8 && b < 8 then [] else [rex false r x b]
 def modrm (md reg rm : Nat) : Nat := (md <<< 6) ||| ((reg % 8) <<< 3) ||| (rm % 8)
 
-/-- [base + disp32] memory operand with `reg` field. -/
-def memOp (reg base : Nat) (disp : Int) : AsmM Unit := do
+/-- [base + disp32] memory operand with `reg` field (always disp32: EVEX needs this, because
+    EVEX's disp8 is scaled by the operand size, disp8*N). -/
+def memOp32 (reg base : Nat) (disp : Int) : AsmM Unit := do
   byte (modrm 2 reg base)
   if base % 8 == 4 then byte 0x24
   le32 disp
+/-- [base + disp] memory operand: disp8 (mod=01) when -128 ≤ disp ≤ 127, else disp32 (mod=10).
+    Same effective address either way; legacy and VEX encodings only. -/
+def memOp (reg base : Nat) (disp : Int) : AsmM Unit := do
+  if -128 ≤ disp && disp ≤ 127 then
+    byte (modrm 1 reg base)
+    if base % 8 == 4 then byte 0x24
+    byte (if disp < 0 then (disp + 256).toNat else disp.toNat)
+  else memOp32 reg base disp
 
 -- 64-bit moves
 def movRR (dst src : Reg) : AsmM Unit := bytes [rex true src 0 dst, 0x89, modrm 3 src dst]
+/-- rd := imm. imm < 2^32 uses `mov r32, imm32` (zero-extends to 64 bits, same result, no flags
+    touched, like movabs); larger values use the 10-byte `movabs r64, imm64`. -/
 def movRI (dst : Reg) (imm : Nat) : AsmM Unit := do
-  bytes [rex true 0 0 dst, 0xB8 + dst % 8]; le64 (imm % 2^64)
+  let v : Nat := imm % 2^64
+  if v < 2^32 then
+    if dst ≥ 8 then byte 0x41
+    byte (0xB8 + dst % 8); le32 (v : Int)
+  else
+    bytes [rex true 0 0 dst, 0xB8 + dst % 8]; le64 v
 def loadQ (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, 0x8B]; memOp dst base d
 def storeQ (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [rex true src 0 base, 0x89]; memOp src base d
-def load32 (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex false dst 0 base, 0x8B]; memOp dst base d
-def load16 (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, 0x0F, 0xB7]; memOp dst base d
-def load8  (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, 0x0F, 0xB6]; memOp dst base d
-def store32 (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [rex false src 0 base, 0x89]; memOp src base d
-def store16 (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [0x66, rex false src 0 base, 0x89]; memOp src base d
+def load32 (dst base : Reg) (d : Int) : AsmM Unit := do bytes (rexOpt dst 0 base ++ [0x8B]); memOp dst base d
+/-- movzx r32, m16 / m8: the 32-bit write zero-extends to 64 bits, so no REX.W is needed. -/
+def load16 (dst base : Reg) (d : Int) : AsmM Unit := do bytes (rexOpt dst 0 base ++ [0x0F, 0xB7]); memOp dst base d
+def load8  (dst base : Reg) (d : Int) : AsmM Unit := do bytes (rexOpt dst 0 base ++ [0x0F, 0xB6]); memOp dst base d
+def store32 (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes (rexOpt src 0 base ++ [0x89]); memOp src base d
+def store16 (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes ([0x66] ++ rexOpt src 0 base ++ [0x89]); memOp src base d
 def store8  (base : Reg) (d : Int) (src : Reg) : AsmM Unit := do bytes [rex false src 0 base, 0x88]; memOp src base d
 
 -- ALU reg,reg (dst := dst op src)
@@ -78,6 +112,15 @@ def subRR := alu 0x29
 def xorRR := alu 0x31
 def cmpRR := alu 0x39
 def testRR := alu 0x85
+/-- ALU r64, [base+d] (dst := dst op mem): the `op r64, r/m64` forms (opcode = reg-form + 2). -/
+def aluRM (opc : Nat) (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, opc]; memOp dst base d
+def addRM := aluRM 0x03
+def orRM  := aluRM 0x0B
+def andRM := aluRM 0x23
+def subRM := aluRM 0x2B
+def xorRM := aluRM 0x33
+def cmpRM := aluRM 0x3B
+def imulRM (dst base : Reg) (d : Int) : AsmM Unit := do bytes [rex true dst 0 base, 0x0F, 0xAF]; memOp dst base d
 def imulRR (dst src : Reg) : AsmM Unit := bytes [rex true dst 0 src, 0x0F, 0xAF, modrm 3 dst src]
 def shiftCl (ext : Nat) (dst : Reg) : AsmM Unit := bytes [rex true 0 0 dst, 0xD3, modrm 3 ext dst]
 def shlCl := shiftCl 4
@@ -88,17 +131,27 @@ def negR := unary 3
 def divR := unary 6   -- unsigned rdx:rax / r
 def shlI (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex true 0 0 dst, 0xC1, modrm 3 4 dst, n]
 def shrI (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex true 0 0 dst, 0xC1, modrm 3 5 dst, n]
-def addRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 0 dst]; le32 imm
-def subRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 5 dst]; le32 imm
-def andRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 4 dst]; le32 imm
-def orRI  (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 1 dst]; le32 imm
-def xorRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 6 dst]; le32 imm
-def cmpRI (dst : Reg) (imm : Int) : AsmM Unit := do bytes [rex true 0 0 dst, 0x81, modrm 3 7 dst]; le32 imm
-/-- zero-extend low `w` bits of rax in place -/
+/-- ALU r64, imm: `83 /ext ib` (imm8, sign-extended) when -128 ≤ imm ≤ 127, else `81 /ext id`.
+    The sign-extended operand is the same 64-bit value either way. -/
+def aluRI (ext : Nat) (dst : Reg) (imm : Int) : AsmM Unit := do
+  if -128 ≤ imm && imm ≤ 127 then
+    bytes [rex true 0 0 dst, 0x83, modrm 3 ext dst, (if imm < 0 then (imm + 256).toNat else imm.toNat)]
+  else
+    bytes [rex true 0 0 dst, 0x81, modrm 3 ext dst]; le32 imm
+def addRI := aluRI 0
+def orRI  := aluRI 1
+def andRI := aluRI 4
+def subRI := aluRI 5
+def xorRI := aluRI 6
+/-- cmp r, 0 is emitted as test r, r: same ZF/SF/PF/CF(=0)/OF(=0); only AF (never read) differs. -/
+def cmpRI (dst : Reg) (imm : Int) : AsmM Unit :=
+  if imm == 0 then bytes [rex true dst 0 dst, 0x85, modrm 3 dst dst] else aluRI 7 dst imm
+/-- zero-extend low `w` bits of rax in place (movzx eax, al/ax: a 32-bit write zero-extends
+    to 64 bits, so REX.W is unnecessary) -/
 def truncRax (w : Nat) : AsmM Unit :=
   match w with
-  | 8  => bytes [0x48, 0x0F, 0xB6, 0xC0]
-  | 16 => bytes [0x48, 0x0F, 0xB7, 0xC0]
+  | 8  => bytes [0x0F, 0xB6, 0xC0]
+  | 16 => bytes [0x0F, 0xB7, 0xC0]
   | 32 => bytes [0x89, 0xC0]
   | _  => pure ()
 
@@ -108,20 +161,20 @@ def ccNE := 5
 def ccB := 2
 def ccBE := 6
 /-- rax := (flags cc) ? 1 : 0 -/
-def setccRax (cc : Nat) : AsmM Unit := bytes [0x0F, 0x90 + cc, 0xC0, 0x48, 0x0F, 0xB6, 0xC0]
+def setccRax (cc : Nat) : AsmM Unit := bytes [0x0F, 0x90 + cc, 0xC0, 0x0F, 0xB6, 0xC0]
 def jcc (cc : Nat) (l : Nat) : AsmM Unit := do bytes [0x0F, 0x80 + cc]; rel32To l
-def jmp (l : Nat) : AsmM Unit := do byte 0xE9; rel32To l
+def jmp (l : Nat) : AsmM Unit := do
+  byte 0xE9; rel32To l
+  modify fun s => { s with lastJmp := some (s.code.size, l) }
 def call (l : Nat) : AsmM Unit := do byte 0xE8; rel32To l
 def ret : AsmM Unit := byte 0xC3
 /-- call *r -/
-def callR (r : Reg) : AsmM Unit := bytes [rex false 0 0 r, 0xFF, modrm 3 2 r]
-def ccA := 7
-def ccO := 0
-def rorI32 (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex false 0 0 dst, 0xC1, modrm 3 1 dst, n]
+def callR (r : Reg) : AsmM Unit := bytes (rexOpt 0 0 r ++ [0xFF, modrm 3 2 r])
+def rorI32 (dst : Reg) (n : Nat) : AsmM Unit := bytes (rexOpt 0 0 dst ++ [0xC1, modrm 3 1 dst, n])
 def rorI64 (dst : Reg) (n : Nat) : AsmM Unit := bytes [rex true 0 0 dst, 0xC1, modrm 3 1 dst, n]
-def rorCl32 (dst : Reg) : AsmM Unit := bytes [rex false 0 0 dst, 0xD3, modrm 3 1 dst]
+def rorCl32 (dst : Reg) : AsmM Unit := bytes (rexOpt 0 0 dst ++ [0xD3, modrm 3 1 dst])
 def rorCl64 (dst : Reg) : AsmM Unit := bytes [rex true 0 0 dst, 0xD3, modrm 3 1 dst]
-def bswap32 (r : Reg) : AsmM Unit := bytes [rex false 0 0 r, 0x0F, 0xC8 + r % 8]
+def bswap32 (r : Reg) : AsmM Unit := bytes (rexOpt 0 0 r ++ [0x0F, 0xC8 + r % 8])
 def bswap64 (r : Reg) : AsmM Unit := bytes [rex true 0 0 r, 0x0F, 0xC8 + r % 8]
 /-- 3-byte VEX prefix + opcode. `r` = ModRM.reg (dst or opcode ext), `b` = ModRM.rm / base,
     `v` = VEX.vvvv source, `mm` 1=0F 2=0F38 3=0F3A, `pp` 0=none 1=66 2=F3 3=F2, `l` 0=128 1=256. -/
@@ -191,7 +244,7 @@ def eRRR (mm pp : Nat) (w : Bool) (opc dst s1 s2 : Nat) : AsmM Unit := do
   evexOp dst s2 s1 mm pp w opc; byte (modrm 3 dst s2)
 /-- EVEX reg, [base+disp] form (vvvv = s1), 512-bit -/
 def eRM (mm pp : Nat) (w : Bool) (opc dst s1 base : Nat) (d : Int) : AsmM Unit := do
-  evexOp dst base s1 mm pp w opc; memOp dst base d
+  evexOp dst base s1 mm pp w opc; memOp32 dst base d
 /-- EVEX shift by immediate: vvvv = dst (ignored), rm = src, reg = opcode extension, 512-bit -/
 def eShiftI (pp : Nat) (w : Bool) (opc ext dst src n : Nat) : AsmM Unit := do
   evexOp ext src dst 1 pp w opc; byte (modrm 3 ext src); byte n

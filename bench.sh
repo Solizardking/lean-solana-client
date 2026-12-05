@@ -91,10 +91,10 @@ main() {
     python3 scripts/gen_sha2.py >/dev/null 2>&1 || true
     python3 scripts/gen_sha256x8.py >/dev/null 2>&1 || true
     python3 scripts/gen_ed25519.py >/dev/null 2>&1 || true
-    $L build out/bench_sha prog/pp_lib.lean $CR/util.lean $CR/sha2_compress.lean $CR/sha2.lean $CR/bench_sha.lean >/dev/null 2>&1
-    $L build out/bench_x8  prog/pp_lib.lean $CR/util.lean $CR/sha2_compress.lean $CR/sha2.lean $CR/sha256x8_gen.lean $CR/sha256x8.lean $CR/bench_x8.lean >/dev/null 2>&1
-    $L build out/bench_ed  prog/pp_lib.lean $CR/util.lean $CR/sha2_compress.lean $CR/sha2.lean $CR/ed25519_gen.lean $CR/ed25519.lean $CR/bench_ed.lean >/dev/null 2>&1
-    $L build out/bench_p2  prog/pp_lib.lean $CR/util.lean $CR/sha2_compress.lean $CR/sha2.lean $CR/ed25519_gen.lean $CR/ed25519.lean $CR/aesgcm.lean $CR/x25519.lean $CR/hkdf.lean $CR/bench_p2.lean >/dev/null 2>&1
+    $L build out/bench_sha prog/pp_lib.lean $CR/util.lean $CR/sha2_compress.lean $CR/sha256ni.lean $CR/sha2.lean $CR/bench_sha.lean >/dev/null 2>&1
+    $L build out/bench_x8  prog/pp_lib.lean $CR/util.lean $CR/sha2_compress.lean $CR/sha256ni.lean $CR/sha2.lean $CR/sha256x8_gen.lean $CR/sha256x8.lean $CR/bench_x8.lean >/dev/null 2>&1
+    $L build out/bench_ed  prog/pp_lib.lean $CR/util.lean $CR/sha2_compress.lean $CR/sha256ni.lean $CR/sha2.lean $CR/ed25519_gen.lean $CR/ed25519.lean $CR/bench_ed.lean >/dev/null 2>&1
+    $L build out/bench_p2  prog/pp_lib.lean $CR/util.lean $CR/sha2_compress.lean $CR/sha256ni.lean $CR/sha2.lean $CR/ed25519_gen.lean $CR/ed25519.lean $CR/aesgcm.lean $CR/x25519.lean $CR/hkdf.lean $CR/bench_p2.lean >/dev/null 2>&1
     $L build out/live_ring prog/pp_lib.lean demo/prog/live_io.lean demo/prog/live_ring.lean >/dev/null 2>&1
     if command -v gcc >/dev/null; then gcc -O2 -o out/ring_live_c demo/c/ring_live.c 2>/dev/null || echo "note: gcc C ring baseline failed to build"; fi
     python3 scripts/ed_vectors_bin.py 2>/dev/null | head -c 137 >"$TMP/ed1.bin"
