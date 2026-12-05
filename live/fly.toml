@@ -1,0 +1,32 @@
+# clawd-live: realtime front end for the Lean Solana client / Clawd Compute stack.
+#   fly apps create clawd-live -o personal && fly deploy . -c fly.toml --ha=false
+# No secrets: it reads public status over Fly 6PN and proxies only the public Lean MCP tool modes.
+app = "clawd-live"
+primary_region = "iad"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  PORT = "8080"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "off"     # it is the always-on SSE hub; polls validator/gossip every 3 s
+  auto_start_machines = true
+  min_machines_running = 1
+  [http_service.concurrency]
+    type = "connections"
+    soft_limit = 400
+    hard_limit = 500
+  [[http_service.checks]]
+    grace_period = "10s"
+    interval = "30s"
+    timeout = "5s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "256mb"
