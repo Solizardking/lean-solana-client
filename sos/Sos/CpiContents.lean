@@ -2,7 +2,7 @@ import Spec.Cpi
 import Sos.MemLemmas
 
 /-!
-# Calls to other programs that see contents, not addresses (Musebook Solana Kit)
+# Calls to other programs that see contents, not addresses (SolanaOS Kit)
 
 lean-solana-kit's `Spec.CpiSeesContents` asks a CPI handler, on two memories agreeing from `inputStart` up and two
 invocations with the same contents, for the same code, the same accounts, and the same new length in every account

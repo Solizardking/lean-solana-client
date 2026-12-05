@@ -11,6 +11,6 @@
    "inputRev": "0b534f9df7dbb53c39579a1c89f827b26ae20e42",
    "inherited": false,
    "configFile": "lakefile.toml"}],
- "name": "«musebook-solana-kit»",
+ "name": "«solanaos-kit»",
  "lakeDir": ".lake",
  "fixedToolchain": false}

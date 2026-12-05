@@ -1,6 +1,6 @@
 /-
 Derived from lean-amm's RefProgs/TokenVault.lean (Copyright 2026 MidTermDev and contributors, Apache-2.0).
-Modified by Musebook: SPL Memo (op 3) and System transfer (op 4) instructions, their proofs, and the whole program
+Modified by SolanaOS: SPL Memo (op 3) and System transfer (op 4) instructions, their proofs, and the whole program
 proven with nothing assumed about the programs it calls when the runtime's handler is `sosHandler`.
 -/
 import Kit
@@ -315,7 +315,7 @@ theorem entrypoint_ok {input : Ptr} {s s' : SvmState} {u : Unit}
   exact ⟨state, user, userTok, mint, vaultTok, tokProg, vaultAuth, ix, progId, h1,
     fun hl hl2 => process_ok hT hM hS hl hl2 hp⟩
 
-/-- The same with the runtime's handler being Musebook's model `sosHandler pid cs` (SPL Token, Memo and System,
+/-- The same with the runtime's handler being SolanaOS Kit's model `sosHandler pid cs` (SPL Token, Memo and System,
 and Agave's signer rule, all modelled in Lean): nothing is assumed about the programs called. -/
 theorem entrypoint_ok_sos {pid : ByteArray} {cs : List ByteArray} {input : Ptr} {s s' : SvmState} {u : Unit}
     (hH : s.cpiHandler = Sos.Cpi.sosHandler pid cs) (h : entrypoint input s = .ok u s') :

@@ -8,7 +8,7 @@ instruction, two metas, two infos, `[2u32, lamports]`), then the invocation. Und
 `sos_systemTransfer` discharges for `sosHandler`) the result is `LamportsMoved`: the System program's checks held,
 exactly `lamports` moved from `from` to `to`, and no other byte changed but the helper's stack.
 
-Musebook addition (not in lean-solana-kit); the frame proof follows the kit's `systemAllocateSigned_ok`.
+SolanaOS Kit addition (not in lean-solana-kit); the frame proof follows the kit's `systemAllocateSigned_ok`.
 -/
 
 namespace Sos.Cpi

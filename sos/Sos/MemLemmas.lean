@@ -1,7 +1,7 @@
 import Spec.Cpi
 
 /-!
-# Raw-memory lemmas (Musebook Solana Kit)
+# Raw-memory lemmas (SolanaOS Kit)
 
 Reads and writes of lean-svm's raw byte maps (`memReadU64`, `memWriteU64`, `memCopyBytes`, `memZeroBytes`), as a
 CPI handler uses them: agreement from `inputStart` up, reads through an invocation's contents (`bytesAt`), and
