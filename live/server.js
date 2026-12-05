@@ -15,6 +15,8 @@ const PUBLIC_RPC = process.env.PUBLIC_RPC || "https://api.mainnet-beta.solana.co
 const VALIDATOR_STATUS = process.env.VALIDATOR_STATUS || "http://musebook-validator.internal:8080/status.json";
 const VALIDATOR_HEALTH = process.env.VALIDATOR_HEALTH || "http://musebook-validator.internal:8080/healthz";
 const GOSSIP_STATUS = process.env.GOSSIP_STATUS || "http://musebook-gossip.internal:8080/status.json";
+const PROOFS_STATUS = process.env.PROOFS_STATUS || "http://solanaos-lean-proofs.internal:8080/status.json";
+const PROOFS_HEALTH = process.env.PROOFS_HEALTH || "http://solanaos-lean-proofs.internal:8080/healthz";
 const PROVER_APP = "musebook-prover";
 const APPS = ["musebook-validator", "musebook-gossip", "musebook-lean-poc", "musebook-prover", "solanaos-lean-proofs", "clawd-three-worlds-ui", "clawd-live"];
 const PUBLIC_DIR = path.join(__dirname, "public");
@@ -30,6 +32,7 @@ const state = {
   mainnet: { ok: false, note: "not polled yet" },
   apps: { ok: false, note: "not polled yet" },
   prover: { ok: false, note: "not polled yet" },
+  proofs: { ok: false, note: "not polled yet" },
   lean: { ok: false, note: "not polled yet" },
   portal: { ok: false, note: "not polled yet" },
   tools: {},          // last result per Lean tool (shared across viewers)
@@ -136,6 +139,23 @@ async function pollProver() {
   publish("prover");
 }
 
+// Proofs service: no documented status endpoint. Presence comes from .internal DNS
+// (running machines only); /status.json and /healthz are probed over 6PN and whatever
+// does not answer is reported as not exposed, never guessed.
+async function pollProofs() {
+  const addrs = await resolve6("solanaos-lean-proofs.internal");
+  if (!addrs.length) {
+    state.proofs = { ok: true, running: false, running_machines: 0, polled_utc: now(), note: "not running: solanaos-lean-proofs does not resolve on .internal right now (Fly only lists running machines). Nothing here wakes it." };
+  } else {
+    const [s, h] = await Promise.allSettled([fetchJson(PROOFS_STATUS, {}, 4000), fetchJson(PROOFS_HEALTH, {}, 4000)]);
+    const st = s.status === "fulfilled" && s.value.status === 200 && typeof s.value.body === "object" ? s.value.body : null;
+    const hz = h.status === "fulfilled" ? { status: h.value.status, body: h.value.body } : { error: "unreachable" };
+    state.proofs = { ok: true, running: true, running_machines: addrs.length, polled_utc: now(), status: st, healthz: hz,
+      note: st ? "status read from the app's /status.json over 6PN" : "running (its machine is on 6PN), but no /status.json answered over 6PN: the app documents no status endpoint, so only /healthz was probed" };
+  }
+  publish("proofs");
+}
+
 // ---------------------------------------------------------------- MCP
 async function mcp(url, method, params, timeoutMs = 120000) {
   const r = await fetchJson(url, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "clawd-live/1.0" },
@@ -230,6 +250,7 @@ every(3000, pollValidator);
 every(3000, pollGossip);
 every(5000, pollMainnet);
 every(15000, pollApps);
+every(15000, pollProofs);
 every(60000, pollProver);
 // Lean MCP and portal sit behind auto-stopping apps: poll them only while someone is watching.
 let lastLean = 0;
