@@ -32,6 +32,92 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 ![Phase 0.5 before/after](visuals/phase05-before-after.png)
 *Phase 0.5 (before the streaming fixes): Phase 0 vs P0.5 vs a gcc -O2 C baseline, from an earlier session. For current lsc vs C numbers see [Benchmarks](#benchmarks-real-numbers).*
 
+## Proof certificates, a Lean Metaplex slice, and Winternitz agents
+
+A side track from the client phases. It is a kernel-checked model of the Metaplex slice these certificates and agents actually use, plus a Pinocchio program that follows the same vectors. It is not a replacement for live Metaplex Core, and it does not touch the official Agent Identity or Agent Tools programs.
+
+Linking a token to an agent is permanent. The p-token agent below has an empty token slot until you say otherwise. Nothing in this slice was signed or sent on mainnet.
+
+Each piece is a review pull request based at `df56a8f`, so the diff is only that piece:
+
+- Proof certificates and the gallery: [#10](https://github.com/Solizardking/lean-solana-client/pull/10)
+- Lean Core, the Agent Registry, and the Pinocchio p-agent registry: [#11](https://github.com/Solizardking/lean-solana-client/pull/11)
+- Winternitz one-time keys: [#12](https://github.com/Solizardking/lean-solana-client/pull/12)
+
+![Metaplex slice claims](visuals/metaplex-claims.png)
+*What this slice proves, what landed on devnet, and what is still waiting.*
+
+### Proof certificates
+
+Each name in `Metaplex/Certificates.lean` `proofSet` is one Metaplex Core asset in one collection. The set is the existing modules under `proofs/` plus the theorems added for this slice: 32 assets, all distinct.
+
+Every asset carries its own Royalties plugin:
+
+- Basis points are `400 + (index % 5) * 50`, so the cycle is 400, 450, 500, 550, 600.
+- Creators are clawd at 70% and prover at 30%. The shares sum to 100.
+- The rule set accepts a transfer invoked by the allowlisted program and rejects one invoked by a program outside that list.
+- An asset-level Royalties plugin overrides the collection plugin. The collection plugin is 100 basis points with a single 100% creator. With the asset plugin present, the transfer uses the asset's basis points.
+
+`gallery/index.html` is the static page intended for prove.clawdcompute.us. The generator is deterministic (no clock, no network):
+
+```bash
+export PATH="$HOME/.elan/bin:$PATH"
+lake env lean --run Metaplex/GalleryMain.lean -- gallery gallery
+```
+
+That hostname does not serve this file. The deliverable is the generated page: one plate per proof, with the proof id, basis points, and creators. `proofs/Certificates.lean` and `proofs/MetaplexCore.lean` are the kernel checks (`lake env lean`, no `sorry`).
+
+![Proof certificates](visuals/proof-certificates.png)
+*32 certificates, the royalty cycle, and the allowlist rule.*
+
+### Lean Core, Agent Registry, and the p-agent program
+
+`Metaplex/Core.lean` covers an asset in a collection, royalty enforcement on transfer, and the asset-signer PDA. The signer seeds are the bytes of `mpl-core-execute` followed by the asset. That is the account that executes on the agent's behalf.
+
+`Metaplex/Registry.lean` covers:
+
+- Identity registration. The PDA seeds are the bytes of `agent_identity` followed by the asset.
+- At most one executive profile per authority. A second profile for the same authority fails.
+- Delegate, and revoke. After revoke, a later execute fails.
+- A token slot that stays empty until it is set. Once set, it cannot be changed, replaced, or unset.
+
+`proofs/AgentRegistry.lean` checks the empty p-token registration, the rejected second set, the rejected unset, the rejected second executive, and revoke blocking execute.
+
+`programs/p-agent-registry` is a Pinocchio 0.9.3 program (`no_std` on Solana, zero-copy). The account image is 66 bytes, shared with `Metaplex/Vectors.lean`: discriminator, 32-byte asset, token tag, 32-byte mint. Instruction 0 registers an agent and writes a zero mint with tag 0. Instruction 1 binds a mint once. A second bind returns custom error 1. The host test builds a real Solana input buffer, calls `pinocchio::entrypoint::deserialize`, then `process_instruction`. The p-token vector's steps are `register` only.
+
+```bash
+cd programs/p-agent-registry
+cargo test -- --nocapture --test-threads=1
+```
+
+On Solana the entry is `program_entrypoint!`, `default_allocator!`, and `nostd_panic_handler!`. `entrypoint!` only installs a panic hook that needs `std`, so a fully `no_std` SBF build does not link with it. That fix is pull request [#9](https://github.com/Solizardking/lean-solana-client/pull/9).
+
+Devnet only, paid by the existing funded key. Program [`Agy1j3o23rcW8JDcDt2ZJWXKSGLziukwK4Ch33eJ1iy7`](https://explorer.solana.com/address/Agy1j3o23rcW8JDcDt2ZJWXKSGLziukwK4Ch33eJ1iy7?cluster=devnet). Agent account [`GpztN718LD6rbmzhUN6HQXgvMAKqa7CBQcojtV9tH8h5`](https://explorer.solana.com/address/GpztN718LD6rbmzhUN6HQXgvMAKqa7CBQcojtV9tH8h5?cluster=devnet), created and registered in [one transaction](https://explorer.solana.com/tx/2HiuUVYCmv9cPe5ucQnaofoHBABbUxP9ReU1vKceeqvmTrS634cyTsMKM7AZAFKjsUnxbFCHzA19c83z7DCjX2y1?cluster=devnet). The account is 66 bytes, discriminator 1, token tag 0, mint bytes zero. Bind, `setToken`, and `setAgentTokenV1` were not sent. The unsigned artifact `Metaplex/devnet-register-unsigned.json` records the same empty slot (`"token": null`, `"setToken": false`).
+
+![p-agent registry](visuals/p-agent-registry.png)
+*Register leaves the token slot empty. A second bind is rejected, and the p-token agent never sends it.*
+
+### Post-quantum agents (Winternitz)
+
+`Metaplex/Winternitz.lean` states the parameter set next to the spec. Width w = 16, so each digit is a nibble and each chain is 15 hashes long (`pk = H^15(sk)`). A message is three nibbles (a tag and two payload nibbles) plus a two-nibble checksum `Σ (15 − dᵢ)`, five chains in total. `H` is a 32-bit mixer the kernel can evaluate. It is not SHA-256, not Keccak, not RFC 8391's w = 16 / 67-chain construction, and not the Solana-vault w = 256 / 34-chain construction.
+
+Moving funds and performing an action each succeed only under a valid Winternitz signature. An Ed25519-shaped 64-byte blob is rejected. Success appends the key id to `used`. The same key then rejects a replay and a second distinct message. A fresh key authorizes exactly once. Fund and action therefore use two keys.
+
+`proofs/WinternitzAgents.lean` checks `fundThenAction = .ok { funds := 16, actions := [9], used := [2, 1] }`: the agent starts at 20, moves 4 to destination 7, and the action id is 9. A failed verify does not consume the key.
+
+```bash
+export PATH="$HOME/.elan/bin:$PATH"
+lake env lean proofs/MetaplexCore.lean
+lake env lean proofs/AgentRegistry.lean
+lake env lean proofs/Certificates.lean
+lake env lean proofs/WinternitzAgents.lean
+```
+
+Run those one at a time. Four parallel `lake env lean` processes can fail while synthesizing `Decidable` instances. That is a lake scheduling quirk, not a counterexample.
+
+![Winternitz agents](visuals/winternitz-agents.png)
+*One fresh key authorizes one fund move or one action. Reuse is rejected.*
+
 ## Live demo
 
 ```bash
