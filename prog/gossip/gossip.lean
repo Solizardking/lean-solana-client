@@ -278,7 +278,14 @@ partial def recvReady (st pkt snd nod vb aux i w : UInt64) : UInt64 :=
         else
           let ip := if shared != 0 then Net.sockIp aux n else load64 (e + 8) n
           let w := Wire.setC st 296 ip ip
-          let port := if shared != 0 then Net.sockPort aux w else load64 (e + 16) w
+          let port0 := if shared != 0 then Net.sockPort aux w else load64 (e + 16) w
+          -- Fly's UDP proxy rewrites the source port of datagrams that reach a
+          -- service-port socket (observed: Ping from 34.83.231.102:33386, not :8001),
+          -- so a Pong to the observed port never reaches Agave's gossip socket and the
+          -- ping gate stays closed. The entrypoint's gossip port is 8001 (same port
+          -- ip_echo uses), so answer it there.
+          let eip := load64 (aux + 272) port0
+          let port := if ip == eip then 8001 else port0
           let w := Wire.setC st 304 port port
           Wire.processPacket st pkt n vb nod fd snd (aux + 0) (aux + 48) (aux + 80) w
       else rv
