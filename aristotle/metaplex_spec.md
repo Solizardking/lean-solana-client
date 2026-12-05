@@ -102,12 +102,28 @@ Winternitz (`Metaplex/Winternitz.lean`)
 - `moveFunds_ok`: valid signature over exactly (amount, dest), exact debit,
   key consumed. Also `performAction_ok`, `*_marks_used`, `moveFunds_used_mono`.
 
-## Candidate targets for when Aristotle's Lean mode returns (not yet stated)
+## Extensions (`Metaplex/Extensions.lean`, 2026-12-05): proved with our own prover
 
-- Winternitz for general parameters (w, message length, checksum width), with
-  a one-wayness hypothesis on an abstract hash.
-- Agent Tools delegation after a Core transfer (does a previous owner's
-  delegation survive?), once the live program's behaviour is pinned down.
+The two generalisations that used to be listed here are now stated and proved.
+Statements were written first with `sorry`. Our `lean-prover` ran
+DeepSeek-Prover-V2-7B on the Mac's MLX server at 127.0.0.1:8080, with a
+75 s budget per hole; the run took about 19 min. It closed 4 of the 14 holes:
+`iter_add`, `encodeBE_length`, `coreTransfer_reg` and
+`delegateLive_requires_live_owner`. The other 10 were proved by hand, and so
+was one extra helper, `checksum_le_of_dominates`. `lean-prover verify` with
+`--original` accepts the file, 0 statements changed, standard axioms only.
+
+- General W-OTS (width w, n digits, L checksum digits written most
+  significant first, any hash step): `checksum_domination` (needs
+  n·(w−1) < w^L), `verify_sign`, `encodeBE_lex`, and `instance_matches`
+  (the w=16, L=2 instance equals `Winternitz.allDigits`).
+- Delegations after a Core transfer: `stale_delegation_survives` and
+  `new_owner_cannot_delegate` are *findings about the snapshot model*: the
+  registry's `owner` is a snapshot from registration. Fixes:
+  `delegateLive_requires_live_owner` (delegate against the live Core owner)
+  and `hook_clears_execution` (a Transfer hook clears delegations). Concrete
+  `decide` witnesses show both findings occur. The live Agent Tools program
+  has not been checked against either behaviour.
 
 ## Next command (do not run without the dev's per-project go)
 
