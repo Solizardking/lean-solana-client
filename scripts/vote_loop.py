@@ -54,9 +54,25 @@ STATE_DIR = os.environ.get("LEAN_VOTE_STATE_DIR") \
     or os.path.expanduser("~/.vulcan/lean-vote-state")
 IDENTITY_PK = "8iFRYZ4HFy8ehaSSNDz5ADob2hjWMUsLg62aQysU52m9"
 VOTE_PK = "5Ro2MvJRW6wx4hFtD1NzAqSug1m1p8xBh8dd9vhXvHRf"
-VOTE_RENT_LAMPORTS = 27076800          # verified on mainnet for 3762 B
+VOTE_RENT_LAMPORTS = 27076800          # 3762 B; live minimum is 19,761,200 (2026-12-05), excess stays in the account
 COMMISSION = 100
-MIN_IDENTITY_BALANCE = 50_000_000      # 0.05 SOL runway floor: stop voting
+# 0.05 SOL runway floor: stop voting. Overridable (never lower than rent).
+MIN_IDENTITY_BALANCE = int(os.environ.get("LEAN_MIN_IDENTITY_LAMPORTS",
+                                          "50000000"))
+# ---- mainnet safety guards (MAINNET-READINESS.md section 5) ----
+# Hard spend cap: total lamports this loop may ever spend on fees + rent,
+# summed across restarts in STATE_DIR/spend.json. Default 0.25 SOL out of
+# the dev's 2.05 SOL budget. Exceeding it fails closed before sending.
+SPEND_CAP_LAMPORTS = int(os.environ.get("LEAN_SPEND_CAP_LAMPORTS",
+                                        "250000000"))
+MAX_SENDS_PER_HOUR = int(os.environ.get("LEAN_MAX_SENDS_PER_HOUR", "200"))
+FEE_PER_SIGNATURE = 5000               # protocol base fee, lamports
+# Kill switch: if this file exists (or LEAN_VOTE_KILL=1) nothing is sent.
+KILL_FILE = os.environ.get("LEAN_KILL_FILE") or os.path.join(
+    os.environ.get("LEAN_VOTE_STATE_DIR")
+    or os.path.expanduser("~/.vulcan/lean-vote-state"), "KILL")
+MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
+EXPECTED_GENESIS = os.environ.get("LEAN_EXPECTED_GENESIS", MAINNET_GENESIS)
 STAKE_SCALE = 1_000_000                # stake units passed to the binary
 
 _ALPH = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
@@ -260,11 +276,25 @@ def load_json(name, default):
 
 
 def save_json(name, obj):
+    """Atomic + durable: write tmp, fsync it, rename, fsync the directory.
+    The tower must survive a power cut / machine kill in a state no older
+    than the last vote that was sent, or a restart could vote against its
+    own lockouts."""
     os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
     tmp = state_path(name + ".tmp")
     with open(tmp, "w") as f:
         json.dump(obj, f)
+        f.flush()
+        os.fsync(f.fileno())
     os.replace(tmp, state_path(name))
+    try:
+        dfd = os.open(STATE_DIR, os.O_RDONLY)
+        try:
+            os.fsync(dfd)
+        finally:
+            os.close(dfd)
+    except OSError:
+        pass
 
 
 def tower_block_bytes(tower):
@@ -497,6 +527,87 @@ def armed(live_flag):
     return bool(live_flag and os.environ.get("LEAN_VOTE_LIVE") == "1")
 
 
+# ------------------------------------------------------ safety guards --
+def consensus_mode():
+    """'alpenglow' when the cluster has an Alpenglow genesis certificate,
+    'tower' when getAgGenesisCert returns null, 'unknown' otherwise."""
+    try:
+        cert = rpc("getAgGenesisCert", [])
+    except FailClosed:
+        return "unknown"
+    return "tower" if cert is None else "alpenglow"
+
+
+def _spend():
+    sp = load_json("spend.json", {"lamports": 0, "sends": []})
+    sp.setdefault("lamports", 0)
+    sp.setdefault("sends", [])
+    return sp
+
+
+def preflight_send(est_lamports, what):
+    """Every guard that must pass before ANY transaction leaves this
+    process. Raises FailClosed; never downgrades silently to dry-run."""
+    if os.environ.get("LEAN_VOTE_KILL") == "1" or os.path.exists(KILL_FILE):
+        raise FailClosed("kill switch engaged (%s / LEAN_VOTE_KILL); "
+                         "%s not sent" % (KILL_FILE, what))
+    gh = rpc("getGenesisHash", [])
+    if gh != EXPECTED_GENESIS:
+        raise FailClosed("RPC genesis %s != expected %s; refusing %s"
+                         % (gh, EXPECTED_GENESIS, what))
+    mode = consensus_mode()
+    if mode != "tower":
+        # Since SIMD-0138 (mainnet epoch 656) UpdateVoteState is rejected
+        # with InvalidInstructionData, and since Alpenglow (mainnet epoch
+        # 1064, Oct 21 2026) votes are not transactions at all. Sending
+        # would only burn fees.
+        raise FailClosed("cluster consensus is %r: vote transactions are "
+                         "obsolete here; refusing %s (see "
+                         "MAINNET-READINESS.md)" % (mode, what))
+    sp = _spend()
+    if sp["lamports"] + est_lamports > SPEND_CAP_LAMPORTS:
+        raise FailClosed("spend cap: %d spent + %d for %s > cap %d lamports"
+                         % (sp["lamports"], est_lamports, what,
+                            SPEND_CAP_LAMPORTS))
+    now = time.time()
+    recent = [t for t in sp["sends"] if now - t < 3600]
+    if len(recent) >= MAX_SENDS_PER_HOUR:
+        raise FailClosed("rate limit: %d sends in the last hour (max %d)"
+                         % (len(recent), MAX_SENDS_PER_HOUR))
+    bal = rpc("getBalance", [IDENTITY_PK])
+    bal = bal["value"] if isinstance(bal, dict) else bal
+    if bal - est_lamports < MIN_IDENTITY_BALANCE:
+        raise FailClosed("identity balance %d - %d would fall below floor "
+                         "%d; refusing %s" % (bal, est_lamports,
+                                              MIN_IDENTITY_BALANCE, what))
+
+
+def record_spend(lamports):
+    sp = _spend()
+    now = time.time()
+    sp["lamports"] += lamports
+    sp["sends"] = [t for t in sp["sends"] if now - t < 3600] + [now]
+    save_json("spend.json", sp)
+
+
+_LOCK_FD = None
+
+
+def single_instance_lock():
+    """Two loops with one identity would equivocate. flock the state dir;
+    a second process fails closed."""
+    global _LOCK_FD
+    import fcntl
+    os.makedirs(STATE_DIR, mode=0o700, exist_ok=True)
+    _LOCK_FD = os.open(state_path("vote-loop.lock"),
+                       os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(_LOCK_FD, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError:
+        raise FailClosed("another vote_loop holds %s; refusing to run two "
+                         "voters on one identity" % state_path("vote-loop.lock"))
+
+
 # -------------------------------------------------------------- commands --
 def cmd_status():
     slot = rpc("getSlot", [])
@@ -518,6 +629,12 @@ def cmd_status():
                            vs["node"] == b58d(IDENTITY_PK),
                            vs["lockouts"], vs["root"]))
     print("local tower:         %s" % (tower if tower else "none"))
+    print("consensus:           %s" % consensus_mode())
+    print("spent so far:        %d lamports (cap %d)"
+          % (_spend()["lamports"], SPEND_CAP_LAMPORTS))
+    print("kill switch:         %s" % ("ENGAGED" if os.path.exists(KILL_FILE)
+                                       or os.environ.get("LEAN_VOTE_KILL") == "1"
+                                       else "off"))
     return 0
 
 
@@ -553,7 +670,17 @@ def cmd_init(live_flag):
             "signature %s; not submitted (arm with --live and "
             "LEAN_VOTE_LIVE=1)" % (len(tx), b58e(tx[1:65])))
         return 0
+    # The Lean init path makes the identity the authorized withdrawer
+    # (PHASE5-SLICE2.md). That is unsafe on mainnet: the withdrawer must be
+    # a cold key that never touches the server. Use `solana
+    # create-vote-account` with a cold withdrawer instead (runbook step 3).
+    if os.environ.get("LEAN_ALLOW_HOT_WITHDRAWER") != "1":
+        raise FailClosed("init --live would make the hot identity the "
+                         "authorized withdrawer; use the runbook's "
+                         "create-vote-account with a cold withdrawer")
+    preflight_send(VOTE_RENT_LAMPORTS + 2 * FEE_PER_SIGNATURE, "init")
     sig = send_and_confirm(tx)
+    record_spend(VOTE_RENT_LAMPORTS + 2 * FEE_PER_SIGNATURE)
     data, info = account_data(VOTE_PK)
     vs = parse_vote_state(data)
     if info["owner"] != "Vote111111111111111111111111111111111111111" \
@@ -683,8 +810,12 @@ def cmd_run(live_flag):
             "switch=%s), signature %s; not submitted"
             % (cand, len(tx), out.get("switch"), b58e(tx[1:65])))
         return 0
-    sig = send_and_confirm(tx)
+    preflight_send(FEE_PER_SIGNATURE, "vote for slot %d" % cand)
+    # Persist the advanced tower BEFORE sending: if the process dies after
+    # the send, a restart must not vote against the lockouts just signed.
     save_json("tower.json", tower_from_block(bytes.fromhex(out["tower"])))
+    record_spend(FEE_PER_SIGNATURE)
+    sig = send_and_confirm(tx)
     log("run: vote for slot %d LANDED, tx %s (switch=%s)"
         % (cand, sig, out.get("switch")))
     return 0
@@ -699,6 +830,8 @@ def main():
         return 2
     cmd = args[0]
     try:
+        if cmd in ("init", "run") and live_flag:
+            single_instance_lock()
         if cmd == "status":
             return cmd_status()
         if cmd == "init":

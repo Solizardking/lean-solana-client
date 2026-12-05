@@ -1,0 +1,9 @@
+# /etc/systemd/system/lean-preflight.service + .timer: read-only monitor.
+# A non-zero exit is the alert; wire OnFailure= to your notifier of choice.
+[Unit]
+Description=Mainnet readiness/VAT/delinquency check (read-only)
+[Service]
+Type=oneshot
+User=sol
+EnvironmentFile=-/home/sol/preflight.env
+ExecStart=/usr/bin/python3 /home/sol/lean-solana-client/scripts/mainnet_preflight.py --identity ${IDENTITY_PK} --vote ${VOTE_PK} --withdrawer ${WITHDRAWER_PK} --max-vat-epochs 1
