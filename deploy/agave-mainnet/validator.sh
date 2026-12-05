@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Mainnet Agave voting validator start script (bare metal, NOT Fly, NOT Docker).
+# SolanaOS — mainnet Agave voting validator start script (bare metal, NOT Fly, NOT Docker).
+# Public name: SolanaOS (deploy/agave-mainnet/validator-info.json). Fly app name stays musebook-validator.
 # DO NOT START until the dev says go. See MAINNET-READINESS.md section 4.
 # Verify every flag with `agave-validator --help` on the pinned release first;
 # flags change between releases. Cluster runs 4.4.2 (2026-12-05); SFDP requires >= 4.4.2.

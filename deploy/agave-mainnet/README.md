@@ -1,4 +1,8 @@
-# Agave mainnet validator (bare metal) — prepared, NOT deployed
+# SolanaOS — Agave mainnet validator (bare metal) — prepared, NOT deployed
+
+Public name: **SolanaOS**. Website: https://clawdcompute.us (live; no solanaos subdomain exists).
+Publish later with `scripts/publish_validator_info.sh` (refuses unless `CONFIRM_MAINNET=yes`).
+The Fly app that hosts the research vote loop stays `musebook-validator`; DNS is unchanged.
 
 Under Alpenglow (mainnet since epoch 1064, Oct 21 2026) a voting validator must
 run an Agave-based client (cluster is on 4.4.2), replay every block, and send
@@ -8,7 +12,8 @@ sequence: `../../MAINNET-READINESS.md`.
 
 | File | Purpose |
 | --- | --- |
-| `validator.sh` | start script; refuses to start if `/home/sol/KILL` exists |
+| `validator.sh` | SolanaOS start script; refuses to start if `/home/sol/KILL` exists |
+| `validator-info.json` | On-chain profile: name SolanaOS, website https://clawdcompute.us; icon and keybase are TODO |
 | `agave-validator.service` | systemd unit (`ConditionPathExists=!/home/sol/KILL`) |
 | `21-agave-validator.conf` | sysctl tuning |
 | `preflight.service` / `.timer` | read-only monitor every 10 min (`scripts/mainnet_preflight.py`): VAT funding, BLS key, withdrawer is cold, delinquency, spend cap |

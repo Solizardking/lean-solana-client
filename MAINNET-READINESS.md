@@ -1,4 +1,4 @@
-# Mainnet readiness: `musebook-validator`
+# Mainnet readiness: SolanaOS
 
 Prepared 2026-12-05, 1 AM ET. Read-only investigation. **No transaction was
 sent, no account was created or funded, nothing was redeployed or restarted.**
@@ -9,7 +9,9 @@ Budget: **2.05 SOL total**, set by the dev.
 
 ## TL;DR
 
-1. **The current `musebook-validator` cannot take part in mainnet consensus.**
+1. **The current Fly vote loop cannot take part in mainnet consensus.**
+   (The Fly app name stays `musebook-validator`; DNS is unchanged. The
+   validator's public name is **SolanaOS**.)
    It's a Python loop over RPC that builds `UpdateVoteState` *transactions*.
    Mainnet has rejected that instruction since SIMD-0138 (epoch 656). Since
    **Alpenglow went live on Oct 21, 2026 (epoch 1064)**, votes aren't
@@ -29,9 +31,43 @@ Budget: **2.05 SOL total**, set by the dev.
    its own public IP, feeding `lean_compare_agave` with live blocks. Run a
    testnet validator if SFDP is the long-term goal.
 
+## Fastest path to one voting epoch
+
+The dev asked to vote now for 0.8 SOL. 0.8 SOL is only the VAT (the admission
+ticket). A complete one-epoch run still needs the 1 SOL minimum stake, rent and
+fees, which the 2.05 SOL budget already covers (section 3). About 0.80 SOL is
+burned; about 1.04 SOL comes back after exit. You cannot vote in the *next*
+epoch (1106): admission for epoch N is decided at the start of epoch N−1, and
+epoch 1105 has already started.
+
+Timeline, from a live `getEpochInfo` + `getRecentPerformanceSamples`.
+`scripts/mainnet_preflight.py` prints a fresh `next_epoch_eta_america_new_york`;
+use that over the snapshot below. Snapshot at **12:58 AM America/New_York (EST)
+on Saturday, Dec 5, 2026**: epoch **1105**, about 7.4 h left, slots ~214 ms,
+epoch length ~25.6 h.
+
+| | When (America/New_York) |
+| --- | --- |
+| Epoch 1106 starts | **Saturday, Dec 5, 2026, about 8:21 AM EST** — deadline: vote account created, BLS registered, vote account funded with rent + 0.82 SOL, 1 SOL delegated, SolanaOS node caught up. VAT 0.8 is charged here and pays for epoch 1107. Stake becomes active. |
+| Epoch 1107 starts — **voting begins** | **Sunday, Dec 6, 2026, about 9:57 AM EST** (8:21 AM + one ~25.6 h epoch) |
+| Epoch 1107 ends — voting window closes | **Monday, Dec 7, 2026, about 11:33 AM EST** |
+
+If the Saturday ~8:21 AM deadline is missed, the next admission is the 1106→1107
+boundary (Sunday ~9:57 AM), and voting slips to epoch 1108 (Monday ~11:33 AM).
+
+Steps (DO NOT RUN until the dev says go; no box is being rented from here):
+
+1. Rent the Cherry Servers mainnet Agave SKU hourly (EPYC 9254P, 384 GB, ~$1.43/h, about $145 for a ~4-day window). Install Agave 4.4.2, apply `deploy/agave-mainnet/21-agave-validator.conf`, start **non-voting** (drop `--vote-account` in `validator.sh`) and wait for `solana catchup` to hold. This is the long pole — start it first, in parallel with everything else.
+2. Dev transfers 2.05 SOL to the identity.
+3. Create the vote account with a **cold** authorized withdrawer, register the BLS pubkey, publish the SolanaOS validator-info (section 5, steps 2–4).
+4. Fund the vote account with 0.82 SOL and delegate 1 SOL of stake *before* ~8:21 AM Saturday.
+5. Restart with `--vote-account`. `mainnet_preflight.py` must be all PASS. The node votes during epoch 1107.
+
+Kill switch remains `touch /home/sol/KILL && sudo systemctl stop agave-validator`. The vote-account balance is the VAT spend cap: never fund more than rent + 0.82 SOL.
+
 ## 1. What this "validator" actually is
 
-| | `musebook-validator` today | A real mainnet validator (Alpenglow) |
+| | Fly vote loop today (app: `musebook-validator`) | SolanaOS (real mainnet validator, Alpenglow) |
 | --- | --- | --- |
 | Software | `scripts/vote_loop.py` + Lean-built `lsc-vote` (signs a vote tx) | Agave / Jito-Solana / Harmonic Salsa 4.4.x (Firedancer ≥ 26.10.6 is also accepted by SFDP) |
 | Block data | none; trusts RPC `SlotHashes` | Turbine shreds, repair, full replay of every block |
@@ -89,6 +125,7 @@ that slipped through with `skipPreflight` would burn the fee for nothing.
 | Item | SOL | Fate |
 | --- | --- | --- |
 | Vote account rent-exempt minimum (3,762 B, `getMinimumBalanceForRentExemption`) | 0.0197612 | recoverable on close |
+| Validator-info account rent (650 B; live rent-exempt min 3,952,240 lamports) + 2 sigs | 0.0039622 | rent recoverable if the info account is later closed; 0.00001 fee burned |
 | VAT for one epoch | 0.8000000 | **burned** |
 | VAT rounding buffer in the vote account (keeps it < 2 VATs) | 0.0200000 | recoverable |
 | Stake delegation (protocol minimum) | 1.0000000 | recoverable after deactivation |
@@ -96,8 +133,8 @@ that slipped through with `skipPreflight` would burn the fee for nothing.
 | Identity rent floor (0 B) | 0.0006502 | stays on identity |
 | Tx fees, about 14 signatures over setup + exit, at 5,000 lamports each | 0.0000700 | burned |
 | Priority-fee allowance | 0.0010000 | burned (upper bound) |
-| **Total committed** | **1.8431476** | |
-| **Left on identity** | **0.2068524** | reserve, not enough for a 2nd epoch (needs 0.8) |
+| **Total committed** | **1.8471098** | |
+| **Left on identity** | **0.2028902** | reserve, not enough for a 2nd epoch (needs 0.8) |
 
 * **Covers:** exactly **1 epoch (about 26 h) of voting**. VAT is charged at
   the start of epoch N+1 for participation in N+2, so the wall-clock run is
@@ -176,17 +213,18 @@ cumulative against 2.05 SOL.
 | 0 | Day 0 | Rent the bare-metal host, install Agave **v4.4.2**, apply `deploy/agave-mainnet/21-agave-validator.conf`, start **non-voting** (drop `--vote-account`), wait for `solana catchup` to hold | 0 |
 | 1 | Day 0 | Dev transfers **2.05 SOL** → identity (dev's wallet, dev's action) | 2.05 in |
 | 2 | Day 0 | `solana create-vote-account $VOTE $ID $W --fee-payer $ID` (VoteInitV2 auto-detected; defaults to 100% commission) | −0.0197712 |
-| 3 | Day 0 | `solana vote-authorize-voter-checked <VOTE_PK> $ID $ID --fee-payer $ID` (registers the BLS pubkey) | −0.000005 |
-| 4 | Day 0 | `solana vote-account <VOTE_PK> \| grep "BLS Public Key"` (must print; read-only) | 0 |
-| 5 | Epoch N, > 1 h before boundary | `solana transfer <VOTE_PK> 0.82 --from $ID --fee-payer $ID` (VAT + buffer; **cap: never more**) | −0.820005 |
-| 6 | Epoch N | `solana-keygen new -o stake.json --no-bip39-passphrase` then `solana create-stake-account stake.json 1.0016662 --from $ID --stake-authority $W --withdraw-authority $W --fee-payer $ID` | −1.0016762 |
-| 7 | Epoch N | `solana delegate-stake stake.json <VOTE_PK> --stake-authority usb://ledger?key=0 --fee-payer $ID` | −0.00001 |
-| 8 | Epoch N | Restart with `deploy/agave-mainnet/validator.sh` (adds `--vote-account`); `python3 scripts/mainnet_preflight.py --identity … --vote … --withdrawer $W` must be all PASS | 0 |
+| 3 | Day 0 | `IDENTITY_KEYPAIR=$ID CONFIRM_MAINNET=yes ./scripts/publish_validator_info.sh` — publishes the on-chain name **SolanaOS** (website https://clawdcompute.us). Refuses unless `CONFIRM_MAINNET=yes`. Estimated **0.00396224 SOL** (3,952,240 lamports rent for a 650-byte config account + 10,000 lamports for 2 signatures; live `getMinimumBalanceForRentExemption`). | −0.0039622 |
+| 4 | Day 0 | `solana vote-authorize-voter-checked <VOTE_PK> $ID $ID --fee-payer $ID` (registers the BLS pubkey) | −0.000005 |
+| 5 | Day 0 | `solana vote-account <VOTE_PK> \| grep "BLS Public Key"` (must print; read-only) | 0 |
+| 6 | Epoch N, > 1 h before boundary | `solana transfer <VOTE_PK> 0.82 --from $ID --fee-payer $ID` (VAT + buffer; **cap: never more**) | −0.820005 |
+| 7 | Epoch N | `solana-keygen new -o stake.json --no-bip39-passphrase` then `solana create-stake-account stake.json 1.0016662 --from $ID --stake-authority $W --withdraw-authority $W --fee-payer $ID` | −1.0016762 |
+| 8 | Epoch N | `solana delegate-stake stake.json <VOTE_PK> --stake-authority usb://ledger?key=0 --fee-payer $ID` | −0.00001 |
+| 9 | Epoch N | Restart with `deploy/agave-mainnet/validator.sh` (adds `--vote-account`); `python3 scripts/mainnet_preflight.py --identity … --vote … --withdrawer $W` must be all PASS | 0 |
 | — | N→N+1 boundary | VAT 0.8 deducted automatically; stake becomes active | (−0.8 burned) |
 | — | Epoch N+2 | Node votes about 26 h; watch `epochCredits`, `solana validators \| grep <ID>` | 0 |
-| 9 | Epoch N+2 | `solana deactivate-stake stake.json --stake-authority usb://ledger?key=0` | −0.00001 |
-| 10 | ≥ N+3 | `solana withdraw-stake stake.json <DEV_WALLET> ALL --withdraw-authority usb://ledger?key=0` | +1.0016662 back |
-| 11 | ≥ N+4 | Stop the node; `solana close-vote-account <VOTE_PK> <DEV_WALLET> --authorized-withdrawer usb://ledger?key=0` | +about 0.0398 back |
+| 11 | Epoch N+2 | `solana deactivate-stake stake.json --stake-authority usb://ledger?key=0` | −0.00001 |
+| 12 | ≥ N+3 | `solana withdraw-stake stake.json <DEV_WALLET> ALL --withdraw-authority usb://ledger?key=0` | +1.0016662 back |
+| 13 | ≥ N+4 | Stop the node; `solana close-vote-account <VOTE_PK> <DEV_WALLET> --authorized-withdrawer usb://ledger?key=0` | +about 0.0398 back |
 
 After step 5 the vote account holds rent + 0.82 < rent + 1.6. That allows one
 VAT, never two: that's the hard spend cap. Kill switch at any point:
@@ -210,7 +248,8 @@ Fly stays dry-run and is irrelevant to this path.
   * `status` prints consensus mode, spend so far and kill-switch state (the status sidecar picks these up)
 * `tests/mainnet/test_vote_guards.py`: 10/10 offline guard tests.
 * `scripts/mainnet_preflight.py`: read-only checks plus the live budget calculator (also the monitor).
-* `deploy/agave-mainnet/`: start script, systemd unit with a kill-switch condition, sysctl, preflight timer.
+* `deploy/agave-mainnet/`: start script, systemd unit with a kill-switch condition, sysctl, preflight timer, `validator-info.json` (public name **SolanaOS**, website https://clawdcompute.us).
+* `scripts/publish_validator_info.sh`: do-not-run wrapper for `solana validator-info publish`; refuses unless `CONFIRM_MAINNET=yes`; prints a live rent+fee estimate; honors the spend cap and kill switch.
 * `deploy/vote/README.md`: mainnet-status banner.
 
 Nothing here is deployed. The running Fly machine is untouched.

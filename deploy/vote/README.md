@@ -1,4 +1,4 @@
-# Lean vote loop on Fly (`musebook-validator`)
+# Lean vote loop on Fly (app `musebook-validator`) — not the SolanaOS mainnet validator
 
 > **Mainnet status (2026-12-05): this loop cannot vote on mainnet.** Mainnet
 > rejects `UpdateVoteState` since SIMD-0138 (epoch 656), and since Alpenglow
@@ -6,7 +6,8 @@
 > transactions. `--live` now fails closed on any cluster where
 > `getAgGenesisCert` is non-null, and `init --live` refuses to make the hot
 > identity the withdrawer. Keep it as a dry-run research artifact. The real
-> mainnet path is `deploy/agave-mainnet/` + `MAINNET-READINESS.md`.
+> mainnet validator is **SolanaOS**, documented in `deploy/agave-mainnet/` +
+> `MAINNET-READINESS.md`. This Fly app name and its DNS stay `musebook-validator`.
 >
 > New guards (all fail closed): kill switch (`/data/lean-vote-state/KILL` or
 > `LEAN_VOTE_KILL=1`), genesis-hash check, cumulative spend cap

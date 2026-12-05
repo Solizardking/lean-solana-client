@@ -5,7 +5,8 @@
   GET /status.json    `vote_loop.py status` parsed (cached 45 s so it costs at most ~1 RPC burst/min),
                       whether the loop process is running, and the dry-run/live mode.
 It exposes public keys only (identity / vote account pubkeys, balances, vote-state). No secret is read
-or printed. There is no [http_service] in fly.toml: reachable only on musebook-validator.internal:8080.
+or printed. There is no [http_service] in fly.toml: User-facing service name is SolanaOS. The Fly app / private DNS stay
+musebook-validator / musebook-validator.internal:8080.
 """
 import json, os, socket, subprocess, sys, time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -41,7 +42,9 @@ def status():
     now = time.time()
     if _cache["v"] is not None and now - _cache["t"] < CACHE_S:
         return _cache["v"]
-    v = {"service": "musebook-validator", "mode": "live" if os.environ.get("LEAN_VOTE_LIVE") == "1" else "dry-run",
+    v = {"name": "SolanaOS", "service": "SolanaOS",
+         "fly_app": "musebook-validator",  # app name and DNS are unchanged
+         "mode": "live" if os.environ.get("LEAN_VOTE_LIVE") == "1" else "dry-run",
          "fly_machine": os.environ.get("FLY_MACHINE_ID"), "sidecar_uptime_s": int(now - T0),
          "vote_loop_running": loop_running(), "rpc_fallback_configured": bool(os.environ.get("RPC_URL"))}
     try:

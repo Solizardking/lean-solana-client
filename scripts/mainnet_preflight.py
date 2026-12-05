@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
-"""Read-only mainnet readiness + budget check for a real (Agave 4.4.x) voting
-validator under Alpenglow. Sends nothing, reads no secret, takes pubkeys only.
+"""Read-only mainnet readiness + budget check for SolanaOS (Agave 4.4.x voting
+validator under Alpenglow). Sends nothing, reads no secret, takes pubkeys only.
 
   python3 scripts/mainnet_preflight.py --identity <PK> --vote <PK> \
       [--withdrawer <COLD_PK>] [--budget-sol 2.05] [--max-vat-epochs 1] \
@@ -12,6 +12,7 @@ FAIL, 2 = RPC trouble. Run it from cron/systemd as the monitor (see
 deploy/agave-mainnet/README.md); a FAIL is the alert.
 """
 import argparse, json, os, sys, urllib.request
+from datetime import datetime, timedelta, timezone
 
 MAINNET_GENESIS = "5eykt4UsFv8P8NJdTREpY1vzqKqZKvdpKuc147dw2N9d"
 VAT_LAMPORTS = 800_000_000          # SIMD-0357 post-Alpenglow, per epoch
@@ -110,15 +111,28 @@ def main():
 
     # Budget for the dev's single funding transfer (all values live).
     fees = 8 * FEE
+    info_rent = rpc("getMinimumBalanceForRentExemption", [650])  # validator-info, see publish script
     plan = {
         "vote_account_rent": vote_rent, "vat_one_epoch": VAT_LAMPORTS,
         "stake_min_delegation": min_del, "stake_account_rent": stake_rent,
-        "identity_rent_floor": id_rent, "tx_fees_8_sigs": fees,
+        "identity_rent_floor": id_rent, "validator_info_rent_plus_2_sigs": info_rent + 2 * FEE,
+        "tx_fees_8_sigs": fees,
     }
     total = sum(plan.values())
     budget = round(o.budget_sol * 1e9)
+    # Next epoch boundary in America/New_York (EST/EDT).
+    try:
+        from zoneinfo import ZoneInfo
+        tz = ZoneInfo("America/New_York")
+    except Exception:
+        tz = timezone(timedelta(hours=-5), name="EST")
+    eta = datetime.now(tz) + timedelta(hours=left_h)
+    eta_s = eta.strftime("%Y-%m-%d %I:%M %p %Z")
     report = {
+        "validator_name": "SolanaOS",
         "agave_version_cluster": ver, "epoch": ep["epoch"],
+        "next_epoch": ep["epoch"] + 1,
+        "next_epoch_eta_america_new_york": eta_s,
         "slot_ms": round(slot_s * 1000, 1), "epoch_hours": round(epoch_h, 1),
         "hours_to_epoch_boundary": round(left_h, 1),
         "budget_lamports": budget, "one_epoch_plan_lamports": plan,
@@ -135,6 +149,7 @@ def main():
     if o.json:
         print(json.dumps(report, indent=1))
     else:
+        print("validator: SolanaOS")
         for c in out:
             print("%s  %s%s" % ("PASS" if c["ok"] else "FAIL", c["check"],
                                 ("  (" + c["detail"] + ")") if c["detail"] else ""))

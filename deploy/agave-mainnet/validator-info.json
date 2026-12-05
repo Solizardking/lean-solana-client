@@ -1,0 +1,13 @@
+{
+  "name": "SolanaOS",
+  "website": "https://clawdcompute.us",
+  "details": "Formally verified Solana execution layer. Lean proofs, not promises.",
+  "iconUrl": null,
+  "keybaseUsername": null,
+  "_notes": {
+    "website": "Checked 2026-12-05: https://clawdcompute.us returns 200 and already hosts the Solana OS pages at /lean and /lean/validator. solanaos.clawdcompute.us, solanaos.com, and solanaos.io do not resolve. Do not invent a subdomain.",
+    "iconUrl_TODO": "Recommended 360x360 PNG. No icon URL is live yet. Leave null; scripts/publish_validator_info.sh will not pass --icon-url until this is a real HTTPS PNG (max 80 bytes).",
+    "keybase_TODO": "Keybase has been sunset and Anza no longer supports it. Leave null. Do not pass a keybase username.",
+    "limits": "name/website/iconUrl max 80 bytes; details max 300 bytes; serialized ValidatorInfo max 576 bytes."
+  }
+}

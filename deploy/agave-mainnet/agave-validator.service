@@ -1,6 +1,6 @@
 # /etc/systemd/system/agave-validator.service  (DO NOT enable until the dev says go)
 [Unit]
-Description=Agave mainnet validator (lean-solana-client readiness)
+Description=SolanaOS mainnet validator (Agave)
 After=network-online.target
 Wants=network-online.target
 ConditionPathExists=!/home/sol/KILL
