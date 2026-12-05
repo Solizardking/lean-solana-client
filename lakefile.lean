@@ -17,7 +17,8 @@ lean_exe lsc where
 lean_lib Poc
 
 /-! Metaplex Core / Agent Registry slice, proof certificates, and the
-    Winternitz post-quantum agent spec. Checked with `lake env lean`. -/
+    Winternitz post-quantum agent spec. `lake build Metaplex` builds every
+    module under `Metaplex/` (there is no `Metaplex.lean` root). -/
 
 lean_lib Metaplex where
   globs := #[.submodules `Metaplex]
