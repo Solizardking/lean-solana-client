@@ -1,5 +1,21 @@
 # Lean vote loop on Fly (`musebook-validator`)
 
+> **Mainnet status (2026-12-05): this loop cannot vote on mainnet.** Mainnet
+> rejects `UpdateVoteState` since SIMD-0138 (epoch 656), and since Alpenglow
+> (epoch 1064, Oct 21 2026) votes are BLS messages between validators, not
+> transactions. `--live` now fails closed on any cluster where
+> `getAgGenesisCert` is non-null, and `init --live` refuses to make the hot
+> identity the withdrawer. Keep it as a dry-run research artifact. The real
+> mainnet path is `deploy/agave-mainnet/` + `MAINNET-READINESS.md`.
+>
+> New guards (all fail closed): kill switch (`/data/lean-vote-state/KILL` or
+> `LEAN_VOTE_KILL=1`), genesis-hash check, cumulative spend cap
+> (`LEAN_SPEND_CAP_LAMPORTS`, default 0.25 SOL, persisted in `spend.json`),
+> `LEAN_MAX_SENDS_PER_HOUR` (200), identity floor
+> (`LEAN_MIN_IDENTITY_LAMPORTS`, 0.05 SOL), single-instance flock, fsync'd
+> tower written before each send. Tests: `tests/mainnet/test_vote_guards.py`.
+
+
 Runs `scripts/vote_loop.py` + the Lean-built `out/lsc-vote` binary on one small
 always-on Fly machine in the **8 Bit** org (slug `personal`). Votes go out over
 the Helius RPC, so the app has **no public IP**. Background: `PHASE5-SLICE2.md`.
