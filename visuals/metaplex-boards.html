@@ -1,0 +1,322 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Metaplex slice boards</title>
+<style>
+  :root {
+    --bg: #07090f;
+    --card: #10151e;
+    --ink: #e8eef6;
+    --muted: #8d9aab;
+    --dim: #5d6b7c;
+    --teal: #2ee6c7;
+    --teal-edge: #1a8f7c;
+    --amber: #e7a23a;
+    --amber-edge: #8a5a16;
+    --orange: #ff6b2c;
+    --cream: #f4ead7;
+    --rust: #e07a3d;
+    --ink-dark: #1c1612;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: #05070b;
+    color: var(--ink);
+    font-family: ui-sans-serif, "Segoe UI", Helvetica, Arial, sans-serif;
+  }
+  section {
+    width: 1120px;
+    margin: 0;
+    padding: 36px 40px 32px;
+    background:
+      radial-gradient(900px 280px at 50% -40px, rgba(46,230,199,.08), transparent 60%),
+      var(--bg);
+  }
+  .kicker {
+    text-align: center;
+    letter-spacing: .18em;
+    text-transform: uppercase;
+    font-size: 12px;
+    color: var(--dim);
+    margin: 0 0 10px;
+  }
+  h1 {
+    text-align: center;
+    font-weight: 560;
+    font-size: 28px;
+    letter-spacing: -.02em;
+    margin: 0 0 8px;
+  }
+  .lede {
+    text-align: center;
+    color: var(--muted);
+    font-size: 14px;
+    line-height: 1.45;
+    max-width: 760px;
+    margin: 0 auto 22px;
+  }
+  .row { display: flex; gap: 14px; }
+  .card {
+    background: var(--card);
+    border: 1px solid #243044;
+    border-radius: 10px;
+    padding: 14px 16px 16px;
+  }
+  .card.proven { border-color: var(--teal-edge); box-shadow: inset 0 0 0 1px rgba(46,230,199,.25); }
+  .card.done { border-color: var(--teal-edge); }
+  .card.wait { border-color: var(--amber-edge); box-shadow: inset 0 0 0 1px rgba(231,162,58,.28); }
+  .badge {
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: .12em;
+    margin: 0 0 6px;
+  }
+  .proven .badge, .done .badge { color: var(--teal); }
+  .wait .badge { color: var(--amber); }
+  .card h2 { font-size: 16px; margin: 0 0 4px; font-weight: 640; }
+  .card p { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.4; }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  .claim { display: grid; grid-template-columns: 118px 1fr; gap: 12px; align-items: center; }
+  .claim .badge { margin: 0; }
+  .stat {
+    font-variant-numeric: tabular-nums;
+    font-family: ui-monospace, Menlo, Consolas, monospace;
+  }
+  .big {
+    font-size: 64px;
+    line-height: .9;
+    font-weight: 620;
+    letter-spacing: -.04em;
+    color: var(--teal);
+  }
+  .unit { color: var(--muted); font-size: 13px; margin-top: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #1d2836; }
+  th { color: var(--dim); font-weight: 600; font-size: 11px; letter-spacing: .08em; text-transform: uppercase; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; font-family: ui-monospace, Menlo, Consolas, monospace; }
+  .bars { display: flex; align-items: flex-end; gap: 18px; height: 160px; padding: 8px 8px 0; }
+  .bar { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: flex-end; height: 100%; }
+  .bar i {
+    display: block;
+    width: 100%;
+    border-radius: 6px 6px 2px 2px;
+    background: linear-gradient(#5cf0d8, #1aa88e);
+  }
+  .bar b { display: block; margin-top: 6px; font-size: 12px; color: var(--muted); font-weight: 500; }
+  .bar em { font-style: normal; font-size: 12px; margin-bottom: 6px; color: var(--ink); font-family: ui-monospace, Menlo, monospace; }
+  .plates { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 10px; }
+  .plate {
+    background: var(--cream);
+    color: var(--ink-dark);
+    border-top: 6px solid var(--rust);
+    padding: 10px 12px 12px;
+    border-radius: 2px;
+  }
+  .plate .idx { font-family: ui-monospace, Menlo, monospace; font-size: 11px; color: #8a5a32; margin: 0; }
+  .plate h3 { font-family: ui-monospace, Menlo, monospace; font-size: 13px; margin: 4px 0 8px; font-weight: 650; word-break: break-word; }
+  .plate dl { display: grid; grid-template-columns: 92px 1fr; gap: 2px 8px; margin: 0; font-size: 12px; }
+  .plate dt { color: #6e5844; letter-spacing: .06em; text-transform: uppercase; font-size: 10px; }
+  .plate dd { margin: 0; }
+  .bytes { display: flex; height: 28px; border-radius: 6px; overflow: hidden; font-size: 11px; font-family: ui-monospace, Menlo, monospace; }
+  .bytes span { display: flex; align-items: center; justify-content: center; color: #06120f; font-weight: 700; }
+  .b0 { width: 8%; background: #7d8da3; }
+  .b1 { width: 46%; background: #2ee6c7; }
+  .b2 { width: 12%; background: #e7a23a; }
+  .b3 { width: 34%; background: #8d9aab; }
+  .legend { display: flex; gap: 16px; font-size: 12px; color: var(--muted); margin-top: 8px; }
+  .dot { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: 6px; }
+  .foot { text-align: center; color: var(--dim); font-size: 12px; margin: 16px 0 0; }
+  .split { display: grid; grid-template-columns: 1.1fr .9fr; gap: 14px; }
+  .ok { color: var(--teal); }
+  .no { color: #ff8d7a; }
+  .mono { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 12px; }
+  h3.sub { margin: 0 0 8px; font-size: 13px; letter-spacing: .08em; text-transform: uppercase; color: var(--dim); font-weight: 650; }
+</style>
+</head>
+<body>
+
+<section id="claims">
+  <p class="kicker">The slice</p>
+  <h1>Proof certificates, a Lean registry, one-time keys</h1>
+  <p class="lede">Kernel-checked Lean for the Metaplex behavior this repo uses. The p-token agent is registered on devnet with an empty token slot. Mainnet waits.</p>
+  <div class="stack">
+    <div class="card proven claim">
+      <p class="badge">PROVEN</p>
+      <div>
+        <h2>One Core certificate per proof</h2>
+        <p>32 assets. Creators 70 / 30. Allowlisted transfer accepted, outsider rejected. Asset royalties override the collection.</p>
+      </div>
+    </div>
+    <div class="card proven claim">
+      <p class="badge">PROVEN</p>
+      <div>
+        <h2>Core and Agent Registry slice</h2>
+        <p>Asset-signer PDA from <span class="mono">mpl-core-execute</span>. One executive profile per authority. Revoke blocks a later execute. Token slot is set-once.</p>
+      </div>
+    </div>
+    <div class="card done claim">
+      <p class="badge">DONE</p>
+      <div>
+        <h2>Pinocchio p-agent on devnet, token empty</h2>
+        <p>Register writes tag 0. The p-token path never binds. A second bind on the demo asset returns custom error 1.</p>
+      </div>
+    </div>
+    <div class="card proven claim">
+      <p class="badge">PROVEN</p>
+      <div>
+        <h2>Winternitz fund move and action</h2>
+        <p>w = 16, five chains, a 32-bit mixer. A fresh key authorizes once. Replay, a second message, and an Ed25519-shaped blob fail.</p>
+      </div>
+    </div>
+    <div class="card wait claim">
+      <p class="badge">WAITING</p>
+      <div>
+        <h2>Token link and mainnet</h2>
+        <p>The link is permanent, so the p-token agent stays unbound until you say so. No mainnet signature, deploy, or broadcast.</p>
+      </div>
+    </div>
+  </div>
+  <p class="foot">lean-solana-client · Metaplex slice · no sorry · devnet only</p>
+</section>
+
+<section id="certificates">
+  <p class="kicker">Proof certificates</p>
+  <h1>32 Core assets, one gallery</h1>
+  <p class="lede">Each kernel-checked proof is a distinct asset. The page for prove.clawdcompute.us is the generated file <span class="mono">gallery/index.html</span>.</p>
+  <div class="split">
+    <div class="card proven">
+      <p class="badge">COUNT</p>
+      <div class="big stat">32</div>
+      <p class="unit">proofSet identities, first AirdropInvariants, last certificate_assets_distinct</p>
+      <h3 class="sub" style="margin-top:18px">Basis points by index mod 5</h3>
+      <div class="bars" aria-label="400 450 500 550 600">
+        <div class="bar"><em>400</em><i style="height:92px"></i><b>0</b></div>
+        <div class="bar"><em>450</em><i style="height:108px"></i><b>1</b></div>
+        <div class="bar"><em>500</em><i style="height:124px"></i><b>2</b></div>
+        <div class="bar"><em>550</em><i style="height:140px"></i><b>3</b></div>
+        <div class="bar"><em>600</em><i style="height:156px"></i><b>4</b></div>
+      </div>
+    </div>
+    <div class="stack">
+      <div class="card">
+        <h3 class="sub">Royalties plugin</h3>
+        <table>
+          <tr><th>Field</th><th class="num">Asset</th><th class="num">Collection</th></tr>
+          <tr><td>Basis points</td><td class="num">400–600</td><td class="num">100</td></tr>
+          <tr><td>Creators</td><td class="num">clawd 70, prover 30</td><td class="num">one creator 100</td></tr>
+          <tr><td>On transfer</td><td class="num">asset wins</td><td class="num">used only if absent</td></tr>
+        </table>
+      </div>
+      <div class="card proven">
+        <h3 class="sub">Transfer rule set</h3>
+        <p><span class="ok">Accepted</span> when the invoking program is the allowlist entry.</p>
+        <p style="margin-top:6px"><span class="no">Rejected</span> when the invoking program is outside that list.</p>
+      </div>
+    </div>
+  </div>
+  <div class="plates" style="margin-top:14px">
+    <article class="plate">
+      <p class="idx">01</p>
+      <h3>AirdropInvariants</h3>
+      <dl><dt>Basis points</dt><dd>400</dd><dt>Creators</dt><dd>clawd 70%, prover 30%</dd></dl>
+    </article>
+    <article class="plate">
+      <p class="idx">16</p>
+      <h3>revoke_blocks_execute</h3>
+      <dl><dt>Basis points</dt><dd>400</dd><dt>Creators</dt><dd>clawd 70%, prover 30%</dd></dl>
+    </article>
+    <article class="plate">
+      <p class="idx">32</p>
+      <h3>certificate_assets_distinct</h3>
+      <dl><dt>Basis points</dt><dd>450</dd><dt>Creators</dt><dd>clawd 70%, prover 30%</dd></dl>
+    </article>
+  </div>
+  <p class="foot">Index 31 is 400 + (31 % 5) * 50 = 450. Shares sum to 100 on every plate.</p>
+</section>
+
+<section id="registry">
+  <p class="kicker">p-agent registry · devnet</p>
+  <h1>Register once. Leave the token empty.</h1>
+  <p class="lede">66-byte account. Instruction 0 is the only instruction the p-token agent sends.</p>
+  <div class="card" style="margin-bottom:14px">
+    <h3 class="sub">Account image</h3>
+    <div class="bytes">
+      <span class="b0">0</span>
+      <span class="b1">asset · 32</span>
+      <span class="b2">tag</span>
+      <span class="b3">mint · 32 zeros</span>
+    </div>
+    <div class="legend">
+      <span><i class="dot" style="background:#7d8da3"></i>disc = 1</span>
+      <span><i class="dot" style="background:#2ee6c7"></i>bytes 1–32 asset</span>
+      <span><i class="dot" style="background:#e7a23a"></i>byte 33 tag = 0</span>
+      <span><i class="dot" style="background:#8d9aab"></i>bytes 34–65 mint</span>
+    </div>
+  </div>
+  <div class="split">
+    <div class="card proven">
+      <h3 class="sub">p-token agent</h3>
+      <table>
+        <tr><td>Program</td><td class="mono">Agy1j3o23rcW8JDcDt2ZJWXKSGLziukwK4Ch33eJ1iy7</td></tr>
+        <tr><td>Agent account</td><td class="mono">GpztN718LD6rbmzhUN6HQXgvMAKqa7CBQcojtV9tH8h5</td></tr>
+        <tr><td>Cluster</td><td>devnet</td></tr>
+        <tr><td>Instruction</td><td class="mono">0 register</td></tr>
+        <tr><td>Token tag</td><td class="stat">0</td></tr>
+        <tr><td>setToken</td><td>false</td></tr>
+      </table>
+    </div>
+    <div class="stack">
+      <div class="card done">
+        <p class="badge">HOST TEST</p>
+        <h2>Real entrypoint</h2>
+        <p><span class="mono">deserialize</span> then <span class="mono">process_instruction</span>. One agent registered. Token field empty. Second bind rejected.</p>
+      </div>
+      <div class="card wait">
+        <p class="badge">NOT SENT</p>
+        <h2>Bind stays off</h2>
+        <p>Instruction 1 is implemented and tested on a different asset. The p-token vector does not call it. Mainnet is untouched.</p>
+      </div>
+    </div>
+  </div>
+  <p class="foot">PDA seeds in the Lean spec: mpl-core-execute + asset, agent_identity + asset. One executive profile per authority.</p>
+</section>
+
+<section id="winternitz">
+  <p class="kicker">Post-quantum agents</p>
+  <h1>One key, one authorization</h1>
+  <p class="lede">w = 16 nibbles. Five chains. Hash is a 32-bit mixer, not SHA-256 and not RFC 8391.</p>
+  <div class="row" style="margin-bottom:14px">
+    <div class="card proven" style="flex:1">
+      <p class="badge">FUND KEY</p>
+      <h2>Move 4, dest 7</h2>
+      <p>Start funds 20. After a valid signature, funds are 16. The key id is consumed.</p>
+    </div>
+    <div class="card proven" style="flex:1">
+      <p class="badge">ACTION KEY</p>
+      <h2>Action id 9</h2>
+      <p>A second fresh key authorizes the action once. Combined result uses keys 2 then 1.</p>
+    </div>
+    <div class="card wait" style="flex:1">
+      <p class="badge">REJECTED</p>
+      <h2>Replay and Ed25519</h2>
+      <p>The same key rejects a replay and a second message. A 64-byte Ed25519-shaped blob is not a chain signature.</p>
+    </div>
+  </div>
+  <div class="card">
+    <h3 class="sub">fundThenAction</h3>
+    <table>
+      <tr><th>Field</th><th class="num">Value</th><th>Why</th></tr>
+      <tr><td>funds</td><td class="num">16</td><td>20 − 4</td></tr>
+      <tr><td>actions</td><td class="num">[9]</td><td>one action id, under 16</td></tr>
+      <tr><td>used</td><td class="num">[2, 1]</td><td>action key, then fund key, each once</td></tr>
+      <tr><td>chains</td><td class="num">5</td><td>3 message nibbles + 2 checksum nibbles</td></tr>
+      <tr><td>public key</td><td class="num">H^15(sk)</td><td>chain length 15</td></tr>
+    </table>
+  </div>
+  <p class="foot">A bad signature does not consume the key. Parameters are stated in Metaplex/Winternitz.lean.</p>
+</section>
+
+</body>
+</html>
