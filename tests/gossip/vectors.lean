@@ -9,16 +9,6 @@
 
 open PP
 
-def report (name : String) (ok w : UInt64) : UInt64 :=
-  if ok == 1 then
-    let w := writeStr 1 "PASS " w
-    let w := writeStr 1 name w
-    writeStr 1 "\n" w
-  else
-    let w := writeStr 1 "FAIL " w
-    let w := writeStr 1 name w
-    writeStr 1 "\n" w
-
 def lsc_main (w : UInt64) : UInt64 :=
   let stB := bytesAlloc 1024 w
   let st := bytesPtr stB w

@@ -135,6 +135,7 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
     match immOf with
     | some n => do argVar f ys 0 rax; asm (k n); return true
     | none => slow
+  let truncTo (w : Nat) : CG Bool := do argVar f ys 0 rax; asm (truncRax w); return true
   match op with
   | "add" => binI (fun n => do addRI rax n; truncRax w) (binR (fun r => do addRR rax r; truncRax w) (fun b d => do addRM rax b d; truncRax w))
   | "sub" => binI (fun n => do subRI rax n; truncRax w) (binR (fun r => do subRR rax r; truncRax w) (fun b d => do subRM rax b d; truncRax w))
@@ -157,9 +158,7 @@ def lowerBuiltin (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
       testRR rcx rcx; jcc ccE z; xorRR rdx rdx; divR rcx; movRR rax rdx; bind z)
   | "complement" => do argVar f ys 0 rax; asm (do notR rax; truncRax w); return true
   | "neg" => do argVar f ys 0 rax; asm (do negR rax; truncRax w); return true
-  | "toUInt8"  => do argVar f ys 0 rax; asm (truncRax 8); return true
-  | "toUInt16" => do argVar f ys 0 rax; asm (truncRax 16); return true
-  | "toUInt32" => do argVar f ys 0 rax; asm (truncRax 32); return true
+  | "toUInt8" => truncTo 8 | "toUInt16" => truncTo 16 | "toUInt32" => truncTo 32
   | "toUInt64" | "toUSize" => do argVar f ys 0 rax; return true
   | "toNat" => do   -- small Nat only (< 2^62); larger traps
       argVar f ys 0 rax
@@ -178,6 +177,7 @@ def lowerNat (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
   let bin (k : AsmM Unit) : CG Bool := do argVar f ys 0 rax; argVar f ys 1 rcx; asm k; return true
   let trapO : AsmM Unit := do let ok ← newLabel; jcc 1 ok; ud2; bind ok   -- jno ok
   let untag2 : AsmM Unit := do shrI rax 1; shrI rcx 1
+  let shrTrunc (w : Nat) : CG Bool := do argVar f ys 0 rax; asm (do shrI rax 1; truncRax w); return true
   match op with
   | "add" => bin do subRI rax 1; addRR rax rcx; trapO
   | "sub" => bin do
@@ -206,9 +206,7 @@ def lowerNat (f : FnCtx) (c : Name) (ys : Array Arg) : CG Bool := do
       asm do let z ← newLabel; cmpRI rax 1; jcc ccE z; subRI rax 2; bind z
       return true
   | "toUInt64" | "toUSize" => do argVar f ys 0 rax; asm (shrI rax 1); return true
-  | "toUInt8" => do argVar f ys 0 rax; asm (do shrI rax 1; truncRax 8); return true
-  | "toUInt16" => do argVar f ys 0 rax; asm (do shrI rax 1; truncRax 16); return true
-  | "toUInt32" => do argVar f ys 0 rax; asm (do shrI rax 1; truncRax 32); return true
+  | "toUInt8" => shrTrunc 8 | "toUInt16" => shrTrunc 16 | "toUInt32" => shrTrunc 32
   | _ => return false
 
 inductive AConv | raw | untag | const (n : Nat)

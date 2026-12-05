@@ -9,7 +9,7 @@ B="prog/pp_lib.lean prog/crypto/util.lean prog/crypto/sha2_compress.lean prog/cr
 
 python3 scripts/gen_switch_expected.py > tests/solana/switch_expected.lean || { echo "FAIL gen expected"; exit 1; }
 
-$L build out/switch_vectors $B prog/solana/vote.lean prog/solana/switch.lean tests/solana/switch_expected.lean tests/solana/switch_vectors.lean >/dev/null 2>&1 \
+$L build out/switch_vectors $B prog/solana/vote.lean prog/solana/switch.lean tests/solana/switch_expected.lean tests/report.lean tests/solana/switch_vectors.lean >/dev/null 2>&1 \
   || { echo "FAIL build vectors"; fail=1; }
 if [ -x out/switch_vectors ]; then
   out=$(./out/switch_vectors)

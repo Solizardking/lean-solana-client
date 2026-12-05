@@ -7,23 +7,6 @@
 
 open PP
 
-def report (name : String) (ok w : UInt64) : UInt64 :=
-  if ok == 1 then
-    let w := writeStr 1 "PASS " w
-    let w := writeStr 1 name w
-    writeStr 1 "\n" w
-  else
-    let w := writeStr 1 "FAIL " w
-    let w := writeStr 1 name w
-    writeStr 1 "\n" w
-
-partial def vCmp (a b n w : UInt64) : UInt64 :=
-  if n == 0 then 1
-  else
-    let x := load8 a w
-    let y := load8 b x
-    if x == y then vCmp (a + 1) (b + 1) (n - 1) y else 0
-
 /-- record every slot in [s, e]; returns the last record's code -/
 partial def recordRange (T s e w : UInt64) : UInt64 :=
   if s > e then w

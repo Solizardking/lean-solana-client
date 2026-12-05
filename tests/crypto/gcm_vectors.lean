@@ -1,7 +1,7 @@
 /-! AES-128 / AES-128-GCM vectors from stdin: records [key 16][iv 12][alen u64][plen u64][aad][pt].
     Prints ECB(key, first 16 bytes of the record's key||iv||... region = pt block 0 if plen ≥ 16),
     seal output, open result, and tampered-tag/ciphertext/aad rejection. -/
-open LSC PP in
+open LSC PP
 partial def runG (p endp ctx work w : UInt64) : UInt64 :=
   if p >= endp then w else
     let key := p
@@ -31,7 +31,6 @@ partial def runG (p endp ctx work w : UInt64) : UInt64 :=
     let w := writeStr 1 (if r1 == 0 && r2 == 0 && r3 == 0 then " tamper=rejected\n" else " tamper=ACCEPTED\n") w
     runG (pt + n) endp ctx work w
 
-open LSC PP in
 def lsc_main (w : UInt64) : UInt64 :=
   let inp := CU.mmap 4194304 w
   let n := CU.readAll inp 0 inp

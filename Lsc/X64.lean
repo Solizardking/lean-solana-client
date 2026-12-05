@@ -201,12 +201,11 @@ def vShiftI (opc ext dst src n : Nat) : AsmM Unit := do
 
 /-- unsigned rdx:rax := rax * r -/
 def mulR (r : Reg) : AsmM Unit := bytes [rex true 0 0 r, 0xF7, modrm 3 4 r]
-def push (r : Reg) : AsmM Unit := do
+def pushPop (opc : Nat) (r : Reg) : AsmM Unit := do
   if r ≥ 8 then byte 0x41
-  byte (0x50 + r % 8)
-def pop (r : Reg) : AsmM Unit := do
-  if r ≥ 8 then byte 0x41
-  byte (0x58 + r % 8)
+  byte (opc + r % 8)
+def push (r : Reg) : AsmM Unit := pushPop 0x50 r
+def pop (r : Reg) : AsmM Unit := pushPop 0x58 r
 /-- lea r, [rip + label] -/
 def leaRip (r : Reg) (l : Nat) : AsmM Unit := do bytes [rex true r 0 0, 0x8D, modrm 0 r 5]; rel32To l
 

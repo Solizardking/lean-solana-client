@@ -13,7 +13,7 @@ B="prog/pp_lib.lean prog/crypto/util.lean prog/crypto/sha2_compress.lean prog/cr
 python3 scripts/gen_vote_expected.py > tests/solana/expected.lean || { echo "FAIL gen expected"; exit 1; }
 python3 scripts/gen_vote_expected_agave.py > tests/solana/expected_agave.lean || { echo "FAIL gen expected (agave)"; exit 1; }
 
-$L build out/vote_vectors $B prog/solana/vote.lean tests/solana/expected.lean tests/solana/expected_agave.lean tests/solana/vectors.lean >/dev/null 2>&1 \
+$L build out/vote_vectors $B prog/solana/vote.lean tests/solana/expected.lean tests/solana/expected_agave.lean tests/report.lean tests/solana/vectors.lean >/dev/null 2>&1 \
   || { echo "FAIL build vectors"; fail=1; }
 if [ -x out/vote_vectors ]; then
   out=$(./out/vote_vectors)

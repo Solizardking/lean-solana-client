@@ -9,7 +9,7 @@ B="prog/pp_lib.lean prog/crypto/util.lean prog/crypto/sha2_compress.lean prog/cr
 
 python3 scripts/gen_init_expected.py > tests/solana/init_expected.lean || { echo "FAIL gen expected"; exit 1; }
 
-$L build out/init_vectors $B prog/solana/init.lean tests/solana/init_expected.lean tests/solana/init_vectors.lean >/dev/null 2>&1 \
+$L build out/init_vectors $B prog/solana/init.lean tests/solana/init_expected.lean tests/report.lean tests/solana/init_vectors.lean >/dev/null 2>&1 \
   || { echo "FAIL build vectors"; fail=1; }
 if [ -x out/init_vectors ]; then
   out=$(./out/init_vectors)
