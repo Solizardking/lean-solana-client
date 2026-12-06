@@ -1,5 +1,7 @@
 # lean-solana-client
 
+[![CI](https://github.com/Solizardking/lean-solana-client/actions/workflows/ci.yml/badge.svg)](https://github.com/Solizardking/lean-solana-client/actions/workflows/ci.yml)
+
 **A Solana client in pure Lean 4, compiled by its own dependency-free Lean ⇒ x86-64 compiler (`lsc`), with raw futex IPC and runtime-dispatched SIMD crypto (SHA-NI, AVX-512-IFMA, VAES — probed by CPUID, scalar fallbacks kept).**
 
 > “A lean Solana client would be easy to build if you build your own no-dependencies Lean ⇒ machine compiler and just use a raw low-level futex for IPC.”
@@ -18,7 +20,7 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 | **P2** | QUIC + TLS 1.3 client (AES-128-GCM, X25519, HKDF, key update) and a TPU client: a Lean-signed transfer lands on a local agave TPU | ✅ done: RFC 9001 A.1–A.3 byte-exact; interop with aioquic, quinn and agave; ~7.8× behind quinn on throughput ([PHASE2.md](PHASE2.md)) |
 | **P3** | Gossip, shreds, erasure coding | ⏳ in progress: **gossip client v1 done** ([PHASE3-GOSSIP.md](PHASE3-GOSSIP.md)); shreds + erasure pending |
 | P4 | Replay, SVM, accounts DB | ⏳ pending |
-| P5 | Voting / consensus | ⏳ in progress: **slice 1 landed Nov 28, 2026** — byte-exact VoteStateUpdate encoder + signed vote transaction, vectors 3/3 ([PHASE5-VOTING.md](PHASE5-VOTING.md)); Tower / fork-choice, replay and the devnet rehearsal still open |
+| P5 | Voting / consensus | ⏳ in progress: **slice 1 landed Nov 28, 2026** — byte-exact VoteStateUpdate encoder + signed vote transaction, vectors 3/3 ([PHASE5-VOTING.md](PHASE5-VOTING.md)). **Mainnet has been on Alpenglow since epoch 1064 (Oct 21, 2026)** and now runs **Agave 4.4.2**: votes are BLS peer-to-peer certificates, not transactions, so a Lean `UpdateVoteState` tx cannot vote. The vote loop is fail-closed; see [MAINNET-READINESS.md](MAINNET-READINESS.md). Tower / fork-choice, replay, and a Votor/BLS model remain open |
 
 ![Claim status](visuals/claim-proof.png)
 *The thesis, claim by claim: what is proven so far and what is still pending.*
@@ -38,11 +40,8 @@ A side track from the client phases. It is a kernel-checked model of the Metaple
 
 Linking a token to an agent is permanent. The p-token agent below has an empty token slot until you say otherwise. Nothing in this slice was signed or sent on mainnet.
 
-Each piece is a review pull request based at `df56a8f`, so the diff is only that piece:
+This slice landed on `master` in [#13](https://github.com/Solizardking/lean-solana-client/pull/13) (docs), [#14](https://github.com/Solizardking/lean-solana-client/pull/14) (models and proofs), and [#9](https://github.com/Solizardking/lean-solana-client/pull/9) (`no_std` panic handler for the p-agent registry). Review branches based at `df56a8f` ([#10](https://github.com/Solizardking/lean-solana-client/pull/10), [#11](https://github.com/Solizardking/lean-solana-client/pull/11), [#12](https://github.com/Solizardking/lean-solana-client/pull/12)) were the per-piece diffs.
 
-- Proof certificates and the gallery: [#10](https://github.com/Solizardking/lean-solana-client/pull/10)
-- Lean Core, the Agent Registry, and the Pinocchio p-agent registry: [#11](https://github.com/Solizardking/lean-solana-client/pull/11)
-- Winternitz one-time keys: [#12](https://github.com/Solizardking/lean-solana-client/pull/12)
 
 ![Metaplex slice claims](visuals/metaplex-claims.png)
 *What this slice proves, what landed on devnet, and what is still waiting.*
@@ -58,14 +57,14 @@ Every asset carries its own Royalties plugin:
 - The rule set accepts a transfer invoked by the allowlisted program and rejects one invoked by a program outside that list.
 - An asset-level Royalties plugin overrides the collection plugin. The collection plugin is 100 basis points with a single 100% creator. With the asset plugin present, the transfer uses the asset's basis points.
 
-`gallery/index.html` is the static page intended for prove.clawdcompute.us. The generator is deterministic (no clock, no network):
+`gallery/index.html` is the static proof-certificate page, generated for [prove.clawdcompute.us](https://prove.clawdcompute.us). The theorem explorer and live `lean_verify_proof` tools also appear on the fleet dashboard at [live.clawdcompute.us](https://live.clawdcompute.us), backed by the Lean MCP server at [lean-mcp.clawdcompute.us](https://lean-mcp.clawdcompute.us). The generator is deterministic (no clock, no network):
 
 ```bash
 export PATH="$HOME/.elan/bin:$PATH"
 lake env lean --run Metaplex/GalleryMain.lean -- gallery gallery
 ```
 
-That hostname does not serve this file. The deliverable is the generated page: one plate per proof, with the proof id, basis points, and creators. `proofs/Certificates.lean` and `proofs/MetaplexCore.lean` are the kernel checks (`lake env lean`, no `sorry`).
+The deliverable in this repo is the generated page: one plate per proof, with the proof id, basis points, and creators. Hosting for prove.clawdcompute.us is part of the fleet work ([#20](https://github.com/Solizardking/lean-solana-client/pull/20)); if the hostname is not yet serving this file, the checked-in `gallery/index.html` is still the source of truth. `proofs/Certificates.lean` and `proofs/MetaplexCore.lean` are the kernel checks (`lake env lean`, no `sorry`).
 
 ![Proof certificates](visuals/proof-certificates.png)
 *32 certificates, the royalty cycle, and the allowlist rule.*
@@ -118,7 +117,20 @@ Run those one at a time. Four parallel `lake env lean` processes can fail while 
 ![Winternitz agents](visuals/winternitz-agents.png)
 *One fresh key authorizes one fund move or one action. Reuse is rejected.*
 
-## Live demo
+## Fleet, live dashboard, and Lean MCP
+
+Public Lean Solana work is branded **SolanaOS**. Musebook is the provider; Clawd is the mascot.
+
+| Surface | What it is |
+|---|---|
+| [live.clawdcompute.us](https://live.clawdcompute.us) | Realtime fleet dashboard (`live/`): Fly topology, validator and gossip status, mainnet reference slot, theorem explorer, sBPF playground, Lean-vs-Agave differential, vote conformance, crypto benchmarks |
+| [lean-mcp.clawdcompute.us](https://lean-mcp.clawdcompute.us) | Lean MCP server (`mcp/`): `lean_client_status`, `lean_list_theorems`, `lean_verify_proof`, `lean_execute_sbpf`, `lean_compare_agave`, `lean_vote_proof`, `lean_benchmarks`, plus the fleet-status tools from [#20](https://github.com/Solizardking/lean-solana-client/pull/20) |
+| [prove.clawdcompute.us](https://prove.clawdcompute.us) | Intended host for the proof-certificate gallery (`gallery/index.html`) |
+| SolanaOS Kit (`sos/`) | Write and prove on-chain programs in Lean; see [the kit section](#solana-programs-in-lean-sos-solanaos-kit) |
+
+The MCP image build is supposed to run the sorry gate, `lake build`, the axiom audit and the vote vectors. Fly app names (`musebook-lean-poc`, `musebook-gossip`, `musebook-validator`) are unchanged for now so DNS and 6PN links keep working.
+
+## Live demo (local lsc dashboard)
 
 ```bash
 ./demo/run.sh            # builds lsc + the live programs, then serves http://127.0.0.1:8787/
@@ -255,7 +267,7 @@ Speed is still the open gap, but smaller: SHA-NI landed Nov 27 (≈5.8× the sca
 | Metric | lsc | Reference (same session, not linked) |
 |---|---|---|
 | Handshake (quinn server) | 3.7 ms | aioquic client 5.5 ms |
-| Handshake + client cert (agave 4.3.1 TPU) | 4.4 ms | aioquic client 5.2 ms |
+| Handshake + client cert (local Agave TPU; measured on 4.3.1 — **mainnet is Agave 4.4.2**) | 4.4 ms | aioquic client 5.2 ms |
 | Upload, one stream → quinn | 178 MB/s | quinn-perf 1,393 MB/s · aioquic 26 MB/s |
 | AES-128-GCM seal, 1,200 B | 438 MB/s | openssl 5,778 MB/s |
 | X25519 | 4,739 /s | openssl 35,050 /s |
@@ -348,7 +360,7 @@ file out/pingpong   # ELF 64-bit LSB executable, statically linked
 
 ## Docs
 
-[RESEARCH.md](RESEARCH.md) (feasibility) · [PHASE0.md](PHASE0.md) · [PHASE05.md](PHASE05.md) · [PHASE1.md](PHASE1.md) · [PHASE2.md](PHASE2.md) · [PHASE3-GOSSIP.md](PHASE3-GOSSIP.md) · [PHASE5-VOTING.md](PHASE5-VOTING.md) · [docs/COMPETITIVE.md](docs/COMPETITIVE.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [LICENSE](LICENSE) (MIT)
+[RESEARCH.md](RESEARCH.md) (feasibility) · [PHASE0.md](PHASE0.md) · [PHASE05.md](PHASE05.md) · [PHASE1.md](PHASE1.md) · [PHASE2.md](PHASE2.md) · [PHASE3-GOSSIP.md](PHASE3-GOSSIP.md) · [PHASE5-VOTING.md](PHASE5-VOTING.md) · [MAINNET-READINESS.md](MAINNET-READINESS.md) · [mcp/README.md](mcp/README.md) · [live/README.md](live/README.md) · [docs/COMPETITIVE.md](docs/COMPETITIVE.md) · [CONTRIBUTING.md](CONTRIBUTING.md) · [SECURITY.md](SECURITY.md) · [LICENSE](LICENSE) (MIT)
 
 ## Acknowledgements
 
@@ -356,7 +368,7 @@ file out/pingpong   # ELF 64-bit LSB executable, statically linked
 
 ## Solana programs in Lean: `sos/` (SolanaOS Kit)
 
-[`sos/`](sos/README.md) is a Lean package for writing on-chain Solana programs in Lean and proving them, built on
+[`sos/`](sos/README.md) is **SolanaOS Kit**, a Lean package for writing on-chain Solana programs in Lean and proving them (SolanaOS is the public brand; Musebook is the provider; Clawd is the mascot), built on
 MidTermDev's lean-solana-kit v0.1.0 (Apache-2.0, attribution in `sos/NOTICE`). It adds a Lean model of the programs
 those programs call (System, SPL Token, Token-2022, SPL Memo, Agave's signer rule) with the kit's CPI hypotheses
 proven of it, System-transfer and Memo building blocks, a token-vault template proven end to end and tested in
