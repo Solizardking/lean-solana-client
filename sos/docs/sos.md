@@ -1,6 +1,6 @@
 # SolanaOS Kit (`sos`): what it adds to lean-solana-kit
 
-SolanaOS is the provider; Clawd is the mascot. Upstream: MidTermDev/lean-solana-kit v0.1.0 (Apache-2.0), kept
+SolanaOS is the public brand; Musebook is the provider; Clawd is the mascot. Upstream: MidTermDev/lean-solana-kit v0.1.0 (Apache-2.0), kept
 whole under `Kit/`, `Spec/`, `scripts/`. Assumptions in one place: [`ASSUMPTIONS.md`](../ASSUMPTIONS.md).
 
 ## Calls to other programs, with the callee written down

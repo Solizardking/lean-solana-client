@@ -10,7 +10,7 @@ Every byte of QUIC, TLS and crypto in the client is Lean compiled by `lsc`: no C
 | 1 | AES-NI/PCLMUL intrinsics; AES-128, AES-128-GCM, HMAC-SHA256, HKDF, HKDF-Expand-Label, X25519 | NIST/McGrew–Viega GCM, FIPS-197 C.1, RFC 4231, RFC 5869, RFC 7748 (§5.2 incl. 1,000 iterations, §6.1) and 210 random oracle checks pass in all 3 compiler modes | `16c92da` |
 | 2 | QUIC v1 varints, Initial secrets, packet and header protection, PN decoding | **RFC 9001 Appendix A.1–A.3 byte-exact** (vectors extracted from the RFC text by the test), tampering rejected, all 3 modes | `602df84` |
 | 3 | TLS 1.3 client handshake + QUIC client | handshake and echo against **aioquic 1.9.2**; 10 MB upload | `cdb4b50` |
-| 4 | 1-RTT key update, Solana TPU client | 50 MB upload to **quinn** (its server rotates keys mid-transfer); a SOL transfer built and signed in Lean lands on **agave 4.3.1** `solana-test-validator` via TPU QUIC | `fc3f20a` |
+| 4 | 1-RTT key update, Solana TPU client | 50 MB upload to **quinn** (its server rotates keys mid-transfer); a SOL transfer built and signed in Lean lands on a local **agave** `solana-test-validator` via TPU QUIC (measured on **4.3.1**; **mainnet is Agave 4.4.2** as of Dec 2026) | `fc3f20a` |
 | 5 | Hardening | fuzzing found and fixed out-of-bounds lengths (STREAM/CRYPTO past the packet end, unbounded ACK spans): 3 × 16,000 cases, no crash or hang | `7623448` |
 | 6 | Strict ed25519 | `Ed.verifyStrict` rejects small-order A/R (the `verify_strict` rules Solana uses) and is used for TLS CertificateVerify | `0d5f9c0` |
 
