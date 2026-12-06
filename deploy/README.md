@@ -47,6 +47,17 @@ now takes `bind=A.B.C.D`, and the capture script passes the
 replies. Whether pulls *we* initiate also leave through the dedicated IP
 stays unproven until the pre-flight STUN check in the evidence shows it.
 
+## 2026-12-05 (later): the real cause, and Fly works
+
+The Fly egress-NAT theory was wrong. Measured on `musebook-gossip`:
+
+- STUN from a socket bound to `fly-global-services` maps to the dedicated IPv4 (149.248.200.130), same port; an unbound socket maps to the regional NAT. The capture already binds `fly-global-services`.
+- A hand-signed Ping to the mainnet entrypoint gets a valid Pong back from both bound and unbound sockets, and from a NAT'd host (the box). Agave 4.4.2 pings the packet's *source* address (`check_pull_request` uses `request.addr`), so a NAT'd source is fine too.
+- Cause 1 (client): `ContactInfo.version` was encoded as fixed u16 x3 + u8 client. `solana_version::Version` uses serde_varint for major/minor/patch/client. Three extra bytes shifted addrs/sockets/extensions, so Agave dropped every PullRequest before any Ping. A hand-built PullRequest with varint version bytes gets a Ping from the entrypoint; the old bytes get nothing. Fixed in `prog/gossip/wire.lean` (vector: 75 B ContactInfo with a 2-byte varint).
+- Cause 2 (Fly only): the Fly UDP proxy rewrites the source port of datagrams reaching a service-port socket (Ping seen from 34.83.231.102:33386, not :8001). Agave accepts a Pong only from the address it pinged, so replying to the observed port left the gate closed. Reproduced with a Python client on `fly-global-services:8001`; replying to the entrypoint's gossip port 8001 fixes it, and `recvReady` now does that. (After the first redeploy with both fixes the capture still showed pongs == pkts for 7 minutes; after a machine restart it passed. Cause of that one bad run not determined.)
+
+Result on Fly (dedicated IPv4, no Hetzner): all four milestones passed, `nodes=109 records=213 verified=213 pullresp=40` after 254 s. From a NAT'd host (egress != advertised): `nodes=65 records=122 verified=122` in 40 s. A Hetzner VPS is not required; Option A below stays valid as a 1:1-IP alternative.
+
 ## The capture script
 
 `deploy/gossip_capture.py` (stdlib only) does the following:

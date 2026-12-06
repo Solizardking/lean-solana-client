@@ -319,7 +319,8 @@ def szSnapshotHashes (st buf w : UInt64) : UInt64 :=
   rdSkip st 8 w
 
 /-- variant 11: ContactInfo. pubkey, wallclock varint, outset u64, shred u16,
-    version (u16,u16,u16,u32,u32,u8), addrs short_vec of IpAddr,
+    version (serde_varint major, minor, patch; u32 commit; u32 feature_set;
+    serde_varint client), addrs short_vec of IpAddr,
     sockets short_vec of { key u8, index u8, offset varint },
     extensions short_vec (empty enum: any entry is unsizable -> fail).
     Extracts the gossip socket (key 0) into state+128/136. -/
@@ -374,7 +375,11 @@ def szContactInfo (st buf w : UInt64) : UInt64 :=
   let wc := rdVarint st buf w                     -- wallclock (varint)
   let w := rdSkip st 8 wc                         -- outset
   let w := rdSkip st 2 w                          -- shred_version
-  let w := rdSkip st 15 w                         -- version struct
+  let w := rdVarint st buf w                      -- version.major (serde_varint)
+  let w := rdVarint st buf w                      -- version.minor (packed, serde_varint)
+  let w := rdVarint st buf w                      -- version.patch (serde_varint)
+  let w := rdSkip st 8 w                          -- commit u32, feature_set u32
+  let w := rdVarint st buf w                      -- version.client (serde_varint)
   let na := rdVarint st buf w                     -- addrs (short_vec)
   let w := if na > 8 then setErr st na else szCIAddrs st buf na na
   let ns := rdVarint st buf w                     -- sockets (short_vec)
@@ -539,12 +544,15 @@ def buildCIData (buf p pk wc outset shred vmaj vmin vpatch vcommit vfeat vclient
   let p := wrVarint buf p wc p
   let p := wrU64 buf p outset p
   let p := wrU16 buf p shred p
-  let p := wrU16 buf p vmaj p
-  let p := wrU16 buf p vmin p
-  let p := wrU16 buf p vpatch p
+  -- solana_version::Version: major/minor/patch/client are serde_varint
+  -- (LEB128), commit and feature_set fixed u32. Fixed u16 here shifted every
+  -- later field and made Agave drop each pull request (found 2026-12-05).
+  let p := wrVarint buf p vmaj p
+  let p := wrVarint buf p vmin p
+  let p := wrVarint buf p vpatch p
   let p := wrU32 buf p vcommit p
   let p := wrU32 buf p vfeat p
-  let p := wrU8 buf p vclient p
+  let p := wrVarint buf p vclient p
   let p := wrVarint buf p 1 p                        -- addrs: 1 entry
   let p := wrU32 buf p 0 p                           -- IpAddr::V4
   let p := wrU8 buf p (ip >>> 24) p

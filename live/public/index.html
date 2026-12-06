@@ -1,0 +1,150 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Clawd Live · Solana × Lean — Proofs, not promises</title>
+<meta name="description" content="Realtime view of the Lean Solana client stack on Fly: validator, gossip, Lean proofs, sBPF execution, Agave differential tests and the Clawd Compute MCP gateway.">
+<link rel="icon" href="/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<header class="top">
+  <a class="brand" href="/"><img src="/lobster.svg" alt="" width="34" height="34"><span>Clawd<b>Live</b></span></a>
+  <nav>
+    <a href="#stack">Stack</a><a href="#proofs">Proofs</a><a href="#playground">sBPF</a><a href="#agave">Agave diff</a><a href="#vote">Vote</a><a href="#bench">Bench</a><a href="#mcp">MCP</a>
+  </nav>
+  <div class="conn" id="conn"><i></i><span>connecting…</span></div>
+</header>
+
+<section class="hero">
+  <div class="hero-text">
+    <div class="eyebrow">Clawd Compute · Lean Solana client · live on Fly</div>
+    <h1>Solana <span class="x">×</span> Lean<br><em>Proofs, not promises.</em></h1>
+    <p>A formally verified Solana execution layer with an agent-accessible MCP gateway. Everything on this page is streamed live from the running Fly apps over their private network. If something isn't available, it says so.</p>
+    <div class="hero-stats">
+      <div><b id="hs-theorems">–</b><span>kernel-checked theorems</span></div>
+      <div><b id="hs-diff">–</b><span>Lean ≡ solana-sbpf cases</span></div>
+      <div><b id="hs-slot">–</b><span>mainnet slot</span></div>
+      <div><b id="hs-tools">–</b><span>tools on the MCP portal</span></div>
+    </div>
+  </div>
+  <div class="hero-art">
+    <img src="/lobster.svg" alt="Clawd the verifier: a lobster with a proof-checking magnifier" class="mascot">
+    <div class="ticker" id="ticker">waiting for the first live event…</div>
+  </div>
+</section>
+
+<main>
+<section id="stack">
+  <h2><span>01</span> Live stack <small>polled over Fly 6PN · pushed via Server-Sent Events</small></h2>
+  <div class="topo card" id="topo"></div>
+  <div class="grid g3">
+    <article class="card" id="c-validator"><header><h3>Validator</h3><span class="pill" data-k="validator">…</span></header><div class="body"></div></article>
+    <article class="card" id="c-gossip"><header><h3>Gossip</h3><span class="pill" data-k="gossip">…</span></header><div class="body"></div></article>
+    <article class="card" id="c-mainnet"><header><h3>Solana mainnet</h3><span class="pill" data-k="mainnet">…</span></header><div class="body"></div></article>
+    <article class="card" id="c-lean"><header><h3>Lean MCP server</h3><span class="pill" data-k="lean">…</span></header><div class="body"></div></article>
+    <article class="card" id="c-prover"><header><h3>Prover</h3><span class="pill" data-k="prover">…</span></header><div class="body"></div></article>
+    <article class="card" id="c-proofs"><header><h3>Proofs service</h3><span class="pill" data-k="proofs">…</span></header><div class="body"></div></article>
+    <article class="card" id="c-activity"><header><h3>Activity</h3><span class="pill ok" id="viewers">0 watching</span></header><div class="body"><ul class="feed" id="feed"></ul></div></article>
+  </div>
+</section>
+
+<section id="proofs">
+  <h2><span>02</span> Theorems &amp; axiom audit <small>lean_list_theorems · lean_verify_proof</small></h2>
+  <div class="grid g2">
+    <article class="card">
+      <header><h3>Proved invariants</h3><span class="pill" id="th-pill">…</span></header>
+      <div class="body">
+        <div class="modbars" id="modbars"></div>
+        <div class="row"><input id="th-q" placeholder="filter theorems (e.g. swap, reserve, alu)"><select id="th-mod"><option value="">all modules</option></select></div>
+        <div class="thlist" id="thlist"></div>
+      </div>
+    </article>
+    <article class="card">
+      <header><h3>Axiom audit</h3><span class="pill" id="ax-pill">…</span></header>
+      <div class="body">
+        <div id="audit"></div>
+        <h4>Verify live with the Lean kernel</h4>
+        <p class="muted">Re-imports a shipped module with the live toolchain and prints every theorem's axiom dependencies. Only <code>propext</code>, <code>Classical.choice</code> and <code>Quot.sound</code> are accepted. Takes ~20 s.</p>
+        <div class="row"><select id="vf-mod"></select><input id="vf-th" placeholder="theorem (optional, full name)"><button id="vf-go" class="btn">Verify</button></div>
+        <div id="vf-out" class="out"></div>
+        <p class="muted small">Checking arbitrary Lean source needs the owner's bearer token. It stays server-side on the Lean MCP and is not exposed on this public page.</p>
+      </div>
+    </article>
+  </div>
+</section>
+
+<section id="playground">
+  <h2><span>03</span> sBPF playground <small>lean_execute_sbpf · Lean sBPF semantics, executed natively</small></h2>
+  <div class="grid g2">
+    <article class="card">
+      <header><h3>Program</h3><div class="presets" id="presets"></div></header>
+      <div class="body">
+        <textarea id="asm" spellcheck="false" rows="9"></textarea>
+        <div class="row"><code class="hex" id="hex"></code></div>
+        <div class="row"><button id="run" class="btn">Run in Lean</button><button id="run-diff" class="btn ghost">Diff vs solana-sbpf</button><span class="muted small">Supported: <code>lddw</code>, <code>mov</code>, <code>add</code>, <code>sub</code>, <code>mul</code>, <code>div</code>, <code>mod</code> (64-bit, register + immediate), <code>exit</code></span></div>
+      </div>
+    </article>
+    <article class="card"><header><h3>Registers</h3><span class="pill" id="run-pill">idle</span></header><div class="body"><div id="regs" class="regs"></div><div id="run-meta" class="muted small"></div></div></article>
+  </div>
+</section>
+
+<section id="agave">
+  <h2><span>04</span> Differential vs Agave's VM <small>lean_compare_agave · solana-sbpf 0.13.1 interpreter</small></h2>
+  <article class="card"><header><h3>Equivalence table</h3><span class="pill" id="df-pill">…</span>
+    <div class="row inline"><label>cases / family <input id="df-n" type="number" value="50" min="1" max="500"></label><label>seed <input id="df-seed" type="number" placeholder="random"></label><button id="df-go" class="btn">Run differential</button></div></header>
+    <div class="body"><div id="diff"></div></div></article>
+</section>
+
+<section id="vote">
+  <h2><span>05</span> Vote program conformance <small>lean_vote_proof · byte-exact vs Agave's crates</small></h2>
+  <article class="card"><header><h3>Suites</h3><span class="pill" id="vt-pill">…</span><button id="vt-go" class="btn ghost">Re-run</button></header><div class="body"><div id="votes" class="suites"></div><p class="muted small" id="vt-note"></p></div></article>
+</section>
+
+<section id="bench">
+  <h2><span>06</span> Benchmarks <small>lean_benchmarks · pure-Lean crypto vs openssl / libsodium, same host</small></h2>
+  <article class="card"><header><h3>Live run</h3><span class="pill" id="bn-pill">…</span><button id="bn-go" class="btn ghost">Re-run</button></header><div class="body"><div id="bench-out"></div><p class="muted small" id="bn-note"></p></div></article>
+</section>
+
+<section id="mcp">
+  <h2><span>07</span> MCP gateway <small>how agents connect</small></h2>
+  <div class="grid g2">
+    <article class="card">
+      <header><h3>Endpoints</h3><span class="pill" id="pt-pill">…</span></header>
+      <div class="body">
+        <div class="arch">
+          <div class="layer a">🦞 AI agents <small>Claude · Cursor · any MCP client</small></div>
+          <div class="arrow">↓ streamable HTTP · JSON-RPC</div>
+          <div class="layer b">mcp.clawdcompute.us <small>Clawd Compute portal · <span id="pt-count">–</span> tools</small></div>
+          <div class="arrow">↓ lean_* mirrored</div>
+          <div class="layer c">lean-mcp.clawdcompute.us/mcp <small>Lean proof engine · 12 tools</small></div>
+          <div class="arrow">↓ Fly 6PN (.internal)</div>
+          <div class="layer d">validator · gossip · prover · proofs <small>Solana execution &amp; consensus</small></div>
+        </div>
+        <table class="kv" id="endpoints"></table>
+      </div>
+    </article>
+    <article class="card">
+      <header><h3>Connect an agent</h3></header>
+      <div class="body">
+        <h4>Cursor / Claude Desktop (<code>mcp.json</code>)</h4>
+        <pre class="code" id="snip-json"></pre>
+        <h4>Raw JSON-RPC</h4>
+        <pre class="code" id="snip-curl"></pre>
+        <h4>Lean tools on the portal</h4>
+        <div id="pt-tools" class="tools"></div>
+      </div>
+    </article>
+  </div>
+</section>
+</main>
+
+<footer>
+  <img src="/lobster.svg" alt="" width="28" height="28">
+  <p><b>Don't trust the runtime. Inspect the proof.</b> 🦞</p>
+  <p class="muted small" id="foot"></p>
+</footer>
+<script src="/app.js"></script>
+</body>
+</html>

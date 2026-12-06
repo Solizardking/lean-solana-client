@@ -23,6 +23,8 @@ fi
 unset LEAN_VALIDATOR_KEYPAIR LEAN_VOTE_KEYPAIR
 cd /app
 if [ "${1:-}" = "status" ] || [ "${1:-}" = "init" ]; then exec python3 scripts/vote_loop.py "$@"; fi
+# read-only status sidecar on :8080 (private network only; see deploy/vote/status_server.py)
+(while :; do python3 /app/status_server.py >/dev/null 2>&1; sleep 2; done) &
 fails=0
 while :; do
   set +e; python3 scripts/vote_loop.py "$@"; rc=$?; set -e

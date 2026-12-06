@@ -28,9 +28,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates
 WORKDIR /app
 COPY --from=build /src/out/gossip /src/out/gossip.sha256 out/
 COPY tests/gossip/advertised_peer.py tests/gossip/advertised_peer.py
-COPY deploy/gossip_capture.py deploy/gossip_capture.py
+COPY deploy/gossip_capture.py deploy/status_server.py deploy/
 ARG GIT_COMMIT=""
 ENV GIT_COMMIT=$GIT_COMMIT PYTHONUNBUFFERED=1 EVIDENCE_DIR=/app/evidence
 # Pre-flight: the local advertised-endpoint peer test (needs free UDP 8001,
 # so it runs before the capture binds it), then the live capture loop.
-CMD ["sh", "-c", "python3 tests/gossip/advertised_peer.py; exec python3 deploy/gossip_capture.py --loop"]
+# status_server.py is a read-only HTTP sidecar (TCP 8080, /healthz + /status); the UDP capture is unchanged.
+CMD ["sh", "-c", "python3 tests/gossip/advertised_peer.py; (while :; do python3 deploy/status_server.py; sleep 2; done) & exec python3 deploy/gossip_capture.py --loop"]
