@@ -1,0 +1,26 @@
+[package]
+name = "shred-fixtures"
+version = "0.1.0"
+edition = "2021"
+description = "Agave-side fixture generator for the Lean shred parser/verifier tests: real Merkle shreds produced by Agave's own Shredder (solana-ledger =4.4.2, the version mainnet runs)."
+publish = false
+
+[dependencies]
+# solana-ledger 4.4.2's own requirements: keypair ^4.0.0, signer ^4.0.0,
+# hash ^4.6.0, pubkey ^4.3.0, signature ^3.5.2 (crates.io index).
+solana-ledger = { version = "=4.4.2", features = ["agave-unstable-api"] }
+solana-keypair = "4"
+solana-signer = "4"
+solana-hash = "4.6"
+ed25519-dalek = "2"
+
+# Mirrors [patch.crates-io] in Agave v4.4.2's workspace Cargo.toml (tag
+# v4.4.2, commit 1def29e): solana-ledger's blockstore needs Anza's rocksdb
+# fork (new_pinnable_slice, get_pinned_cf_into, write(&mut batch)), which
+# crates.io's rocksdb 0.24.0 lacks. Cargo.lock started as a copy of Agave's
+# own v4.4.2 lock, so third-party crates resolve to the versions Agave ships.
+[patch.crates-io]
+blstrs = { git = "https://github.com/anza-xyz/blstrs", rev = "a1faffa3420bdaf4102425c43f00cdd815d4f145" }
+crossbeam-epoch = { git = "https://github.com/anza-xyz/crossbeam", rev = "5ee1c6ec671d94db14ed9238eb99e59a84555aad" }
+librocksdb-sys = { git = "https://github.com/anza-xyz/rust-rocksdb", rev = "4dba80dfe9434e595a971f5b2985ff9ba4fb31e7" }
+rocksdb = { git = "https://github.com/anza-xyz/rust-rocksdb", rev = "4dba80dfe9434e595a971f5b2985ff9ba4fb31e7" }

@@ -1,0 +1,11 @@
+{
+  "description": "Certified builds claimed for percolator-lean's mainnet programs. Program ids and V2_*_ELF_SHA256 pins copied verbatim from aeyakovenko/percolator-lean Percolator/Verify/MainnetFacts.lean at commit dcf6996 (main, 2026-12-07). The Mainnet/W4 theorems (mainnetAllProgramsFrozen) assume these exact bytes AND a burned upgrade authority.",
+  "source": "https://github.com/aeyakovenko/percolator-lean/blob/dcf69965/Percolator/Verify/MainnetFacts.lean",
+  "expect_frozen": true,
+  "programs": [
+    {"name": "percolator.so", "program_id": "EUj4Jj8SY3MpkboazJWLeUMmZjCAwwaUhkAGXZQNfLnB", "pinned_sha256": "395fdd2fce72761efe021f1badef6dfac6266c77842485c4d4584962c2df0e93", "pin_name": "V2_PERCOLATOR_ELF_SHA256"},
+    {"name": "oracle_adapter.so", "program_id": "BTJX41YamU8Y74FCcUGMGbjxwamrc2artBUvViF9Tyoz", "pinned_sha256": "aa40b29e832eca748e04271ed3cd5b28551b21d65cb2ef78c533e589a0715cba", "pin_name": "V2_ORACLE_ADAPTER_ELF_SHA256"},
+    {"name": "oracle_amm_matcher.so", "program_id": "D9P5AejHuUh2ztuiGsey4qdBiUnMYwYN3SrGDr1ZAgo7", "pinned_sha256": "943a6756eb1386f7f65536186e83856a0eb2b815dc1edb3e72e8cab5ccc571e1", "pin_name": "V2_AMM_MATCHER_ELF_SHA256"},
+    {"name": "reward_module.so", "program_id": "CH9WNijiS9p6bKfSEgpHXujAJuxUJ29rgynZuZst9Utv", "pinned_sha256": "7f067ab8dfc04e8c7bd3ccbcdf996bd19b493b300cbb8f1298986a60755a279c", "pin_name": "V2_REWARD_MODULE_ELF_SHA256"}
+  ]
+}

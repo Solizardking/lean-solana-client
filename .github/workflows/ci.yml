@@ -53,6 +53,9 @@ jobs:
       - name: Shred parser + Merkle verifier vectors (P3)
         run: ./tests/run_shred.sh
 
+      - name: Program attestation tool self-test (offline, no RPC)
+        run: python3 -I scripts/attest_programs.py --selftest
+
   sos:
     name: sos (lake build)
     runs-on: ubuntu-latest

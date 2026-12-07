@@ -18,7 +18,7 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 | **P0.5** | Effect checker, register allocation, inlining, closures, Array/ByteArray, W^X ELF, IPC within ~1.1–1.3× of C latency (behind cached-index C on busy streaming) | ✅ done ([PHASE05.md](PHASE05.md)) |
 | **P1** | SHA-256 / SHA-512 / ed25519 on ByteArray, SIMD intrinsics, crypto benchmarks | ✅ done: correct; scalar paths slower than tuned C, and runtime-dispatched SIMD landed Nov 27 — SHA-NI SHA-256, AVX-512-IFMA ed25519 field multiply, VAES AES-128-GCM ([PHASE1.md](PHASE1.md)) |
 | **P2** | QUIC + TLS 1.3 client (AES-128-GCM, X25519, HKDF, key update) and a TPU client: a Lean-signed transfer lands on a local agave TPU | ✅ done: RFC 9001 A.1–A.3 byte-exact; interop with aioquic, quinn and agave; ~7.8× behind quinn on throughput ([PHASE2.md](PHASE2.md)) |
-| **P3** | Gossip, shreds, erasure coding | ⏳ in progress: **gossip client v1 done and verified live on mainnet** (Fly, dedicated IPv4: `nodes=109 records=213 verified=213 pullresp=40` in 254 s, all four capture milestones; [PHASE3-GOSSIP.md](PHASE3-GOSSIP.md), [deploy/README.md](deploy/README.md)); shreds slice 1 (Merkle shred parser + leader-signature verifier, [PHASE3-SHREDS.md](PHASE3-SHREDS.md)) in review; erasure recovery and reassembly pending |
+| **P3** | Gossip, shreds, erasure coding | ⏳ in progress: **gossip client v1 done and verified live on mainnet** (Fly, dedicated IPv4: `nodes=109 records=213 verified=213 pullresp=40` in 254 s, all four capture milestones; [PHASE3-GOSSIP.md](PHASE3-GOSSIP.md), [deploy/README.md](deploy/README.md)); shreds slice 1 landed (Merkle shred parser + leader-signature verifier, passing against 64 real shreds from Agave v4.4.2's own Shredder; [PHASE3-SHREDS.md](PHASE3-SHREDS.md)); erasure recovery and reassembly pending |
 | P4 | Replay, SVM, accounts DB | ⏳ pending |
 | P5 | Voting / consensus | ⏳ in progress: **slice 1 landed Nov 28, 2026** — byte-exact VoteStateUpdate encoder + signed vote transaction, vectors 3/3 ([PHASE5-VOTING.md](PHASE5-VOTING.md)). **Mainnet has been on Alpenglow since epoch 1064 (Oct 21, 2026)** and now runs **Agave 4.4.2**: votes are BLS peer-to-peer certificates, not transactions, so a Lean `UpdateVoteState` tx cannot vote. The vote loop is fail-closed; see [MAINNET-READINESS.md](MAINNET-READINESS.md). Tower / fork-choice, replay, and a Votor/BLS model remain open |
 
@@ -313,7 +313,8 @@ lake build
 ./tests/run_sha.sh && ./tests/run_ed25519.sh        # needs python3 (+ PyNaCl) as a test oracle
 ./tests/run_p2_crypto.sh && ./tests/run_quic.sh     # P2 crypto + RFC 9001 Appendix A (pyca/cryptography oracle)
 ./tests/run_gossip.sh && ./tests/run_vote.sh       # P3 gossip vectors + loopback, P5 vote byte vectors
-./tests/run_shred.sh                               # P3 Merkle shred parse + root + leader-signature vectors
+./tests/run_shred.sh                               # P3 Merkle shred parse + root + leader signature: Python-built set + 64 real Agave shreds
+python3 scripts/attest_programs.py attest/percolator-mainnet.json   # read-only: deployed bytecode + upgrade authority vs pinned hashes
 ./tests/run_quic_interop.sh                        # needs aioquic; optional quinn-perf and a LOCAL solana-test-validator
 ./.lake/build/bin/lsc build out/pingpong prog/pp_lib.lean prog/pingpong.lean && ./out/pingpong
 ./.lake/build/bin/lsc build out/stream   prog/pp_lib.lean prog/stream.lean   && ./out/stream
@@ -341,6 +342,7 @@ file out/pingpong   # ELF 64-bit LSB executable, statically linked
 | `prog/solana/` | legacy transfer transaction builder, the `lsc-tpu` driver, and the P5 vote encoder / signed vote tx (`vote.lean`) |
 | `prog/gossip/` | P3 gossip spy node: bincode CrdsData parser, signed PullRequests, Ping/Pong, UDP loop |
 | `prog/shred/` | P3 Merkle shred parser and verifier (Agave 4.4.2 layout): headers, Merkle root from the in-shred proof, leader signature |
+| `attest/`, `scripts/attest_programs.py` | read-only on-chain attestation: is the deployed program the pinned build, and is its upgrade authority burned? Pin files, findings and how to run in [attest/README.md](attest/README.md); recorded runs in `evidence/attest/` |
 | `tests/` | effect, closure, array, SHA, ed25519, P2 crypto, RFC 9001, QUIC fuzz and interop, gossip wire and vote byte-vector tests (RFC 8032 vectors in `tests/crypto/vectors/`) |
 | `demo/` | live dashboard: lsc live programs, C/openssl/libsodium baselines, stdlib server, single-page UI (`./demo/run.sh`) |
 | `evidence/` | raw benchmark output, strace, and the throwaway C baseline |
