@@ -10,7 +10,8 @@ Two lanes run concurrently: the ring lane (CPUs RING_A/RING_B) and the crypto la
 Within a lane, one workload runs at a time; lsc and its baselines alternate in the same lane.
 """
 import argparse, bisect, collections, json, math, os, platform, queue, re, signal, socket
-import secrets, struct, subprocess, sys, threading, time, urllib.request
+import secrets, struct, subprocess, sys, threading, time, urllib.parse, urllib.request
+import http.client
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -622,6 +623,50 @@ def poc_file(path):
                 return p
     return None
 
+# ── Console (/app) and same-origin upstream proxies ─────────────────────────
+# The console page talks to three services through this origin, so the browser needs no CORS
+# from them and the prover's SIWS challenge, which binds the upstream Host, stays valid:
+#   /mcp        -> the Lean MCP server (streamable HTTP; JSON-RPC over POST)
+#   /prover/... -> the Lean prover API (/healthz and /v1/* only)
+#   /molt/...   -> molt.clawdcompute.us
+# Requests are forwarded as-is (no body rewriting). Session cookies from upstream are dropped:
+# the console uses the prover's session token as a Bearer header instead.
+APP_FILE = os.path.join(HERE, "web", "app.html")
+UPSTREAM = {
+    "mcp": os.environ.get("LEAN_MCP_UPSTREAM", "https://lean-mcp.clawdcompute.us/mcp"),
+    "prover": os.environ.get("PROVER_UPSTREAM", "https://prover.clawdcompute.us"),
+    "molt": os.environ.get("MOLT_UPSTREAM", "https://molt.clawdcompute.us"),
+}
+PROXY_BODY_CAP = 2 * 1024 * 1024
+PROXY_REQ_HEADERS = ("content-type", "accept", "authorization", "x-api-key", "mcp-session-id",
+                     "mcp-protocol-version", "last-event-id")
+PROXY_RESP_HEADERS = ("content-type", "mcp-session-id", "retry-after", "cache-control")
+CORS_HEADERS = (("Access-Control-Allow-Origin", "*"),
+                ("Access-Control-Allow-Headers", "content-type, authorization, accept, mcp-session-id, "
+                                                 "mcp-protocol-version, last-event-id"),
+                ("Access-Control-Expose-Headers", "mcp-session-id"),
+                ("Access-Control-Allow-Methods", "GET, POST, DELETE, OPTIONS"))
+
+def proxy_target(raw_path):
+    """(service, absolute upstream URL) for a proxied path, else None."""
+    u = urllib.parse.urlsplit(raw_path)
+    path, q = u.path, ("?" + u.query if u.query else "")
+    if ".." in path:
+        return None
+    if path in ("/mcp", "/mcp/"):
+        return "mcp", UPSTREAM["mcp"] + q
+    if path.startswith("/prover/"):
+        rest = path[len("/prover"):]
+        if rest == "/healthz" or rest.startswith("/v1/"):
+            return "prover", UPSTREAM["prover"].rstrip("/") + rest + q
+        return None
+    if path == "/molt" or path.startswith("/molt/"):
+        return "molt", UPSTREAM["molt"].rstrip("/") + (path[len("/molt"):] or "/") + q
+    return None
+
+def app_path(raw_path):
+    return urllib.parse.urlsplit(raw_path).path in ("/app", "/app/", "/app.html", "/console")
+
 # ── HTTP ─────────────────────────────────────────────────────────────────────
 class H(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
@@ -633,7 +678,68 @@ class H(BaseHTTPRequestHandler):
         self.send_response(code)
         self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store"); self.end_headers(); self.wfile.write(body)
+    def _proxy(self, method):
+        tgt = proxy_target(self.path)
+        if not tgt:
+            return self._send(404, json.dumps({"error": "not a proxied path"}))
+        svc, url = tgt
+        n = int(self.headers.get("Content-Length") or 0)
+        if n > PROXY_BODY_CAP:
+            return self._send(413, json.dumps({"error": "request body too large"}))
+        body = self.rfile.read(n) if n else None
+        u = urllib.parse.urlsplit(url)
+        hdrs = {k: self.headers[k] for k in PROXY_REQ_HEADERS if self.headers.get(k)}
+        hdrs["X-Forwarded-For"] = self.client_address[0]
+        hdrs["User-Agent"] = "lean-solana-client-console/1"
+        Conn = http.client.HTTPSConnection if u.scheme == "https" else http.client.HTTPConnection
+        conn = Conn(u.hostname, u.port, timeout=900 if svc == "prover" else 60)
+        try:
+            conn.request(method, (u.path or "/") + ("?" + u.query if u.query else ""), body=body, headers=hdrs)
+            r = conn.getresponse()
+        except (OSError, http.client.HTTPException) as e:
+            conn.close()
+            return self._send(502, json.dumps({"error": f"{svc} upstream unreachable: {type(e).__name__}: {e}",
+                                               "upstream": f"{u.scheme}://{u.netloc}"}))
+        try:
+            self.send_response(r.status)
+            for k in PROXY_RESP_HEADERS:
+                if r.getheader(k):
+                    self.send_header(k, r.getheader(k))
+            if svc == "mcp":
+                for k, v in CORS_HEADERS:
+                    self.send_header(k, v)
+            length = r.getheader("Content-Length")
+            if length is not None and method != "HEAD":
+                self.send_header("Content-Length", length); self.end_headers()
+                self.wfile.write(r.read())
+                return
+            # streamed (NDJSON / SSE): pass chunks through as they arrive, then close
+            self.send_header("Connection", "close"); self.end_headers(); self.close_connection = True
+            while method != "HEAD":
+                chunk = r.read1(65536)
+                if not chunk:
+                    break
+                self.wfile.write(chunk); self.wfile.flush()
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        finally:
+            conn.close()
+    def do_OPTIONS(self):
+        if proxy_target(self.path) and proxy_target(self.path)[0] == "mcp":
+            self.send_response(204)
+            for k, v in CORS_HEADERS:
+                self.send_header(k, v)
+            self.send_header("Content-Length", "0"); self.end_headers()
+            return
+        self.send_response(204); self.send_header("Content-Length", "0"); self.end_headers()
+    def do_DELETE(self):
+        return self._proxy("DELETE")
     def do_GET(self):
+        if proxy_target(self.path):
+            return self._proxy("GET")
+        if app_path(self.path):
+            with open(APP_FILE, "rb") as f:
+                return self._send(200, f.read(), "text/html; charset=utf-8")
         if self.path in ("/", "/index.html"):
             with open(os.path.join(HERE, "web", "index.html"), "rb") as f:
                 return self._send(200, f.read(), "text/html; charset=utf-8")
@@ -711,6 +817,9 @@ class H(BaseHTTPRequestHandler):
         elif self.path == "/live-demo.mp4" and clip_path():
             n = os.path.getsize(clip_path())
             ctype = "video/mp4"
+        elif app_path(self.path):
+            n = os.path.getsize(APP_FILE)
+            ctype = "text/html; charset=utf-8"
         elif poc_file(self.path):
             n = os.path.getsize(poc_file(self.path))
             ctype = "text/html; charset=utf-8"
@@ -721,6 +830,8 @@ class H(BaseHTTPRequestHandler):
         self.send_header("Content-Type", ctype); self.send_header("Content-Length", str(n))
         self.send_header("Cache-Control", "no-store"); self.end_headers()
     def do_POST(self):
+        if proxy_target(self.path):
+            return self._proxy("POST")
         if self.path.startswith("/api/focus"):
             n = int(self.headers.get("Content-Length") or 0)
             body = json.loads(self.rfile.read(min(n, 4096)) or b"{}")

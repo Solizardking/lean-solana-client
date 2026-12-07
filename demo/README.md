@@ -68,3 +68,23 @@ Viewers are capped by `DEMO_MAX_VIEWERS` (default 40): each viewer is one
 SSE connection + thread; the benchmark lanes cost the same CPU with 1 or 40
 viewers, and pause when nobody is watching. The gossip lane runs regardless
 of viewers — it is a network client, not a benchmark.
+
+## Console (`/app`)
+
+`demo/web/app.html`, served at `/app` (also `/console`), is one page for the three services around the client:
+
+| Panel | Talks to | Through |
+|---|---|---|
+| Prove it in Lean | prover.clawdcompute.us (`/v1/status`, `/v1/auth/*`, `/v1/prove`, `/v1/verify`) | `/prover/*` |
+| Lean MCP tools | lean-mcp.clawdcompute.us/mcp (streamable HTTP) | `/mcp` |
+| Molt | molt.clawdcompute.us (probed; MCP at `/mcp` if it speaks it) | `/molt/*` |
+
+`server.py` forwards those paths unchanged, so the browser needs no CORS, and the prover's SIWS challenge
+still names the prover's own host. Prover routes are limited to `/healthz` and `/v1/*`. Upstream
+`Set-Cookie` is dropped: after a wallet sign-in the page keeps the prover's session token in
+`sessionStorage` and sends it as `Authorization: Bearer`. A prover API key (`lpk_…`) works the same way.
+`/mcp` also answers CORS preflight, so `https://lean.clawdcompute.us/mcp` works as an MCP endpoint
+from any client. Upstreams are set with `LEAN_MCP_UPSTREAM`, `PROVER_UPSTREAM` and `MOLT_UPSTREAM`.
+
+Caveat: the prover limits sign-in challenges to 10 a minute per client IP, and through the proxy
+every console user shares this server's IP.
