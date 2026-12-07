@@ -1,0 +1,377 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>lean-solana-client · console</title>
+<meta name="description" content="Prove Lean theorems with the Clawd prover, call the Lean Solana client's MCP tools, and reach molt, from one page on lean.clawdcompute.us.">
+<meta property="og:title" content="lean-solana-client · console">
+<meta property="og:url" content="https://lean.clawdcompute.us/app">
+<meta property="og:image" content="https://lean.clawdcompute.us/og.png">
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@400;500&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* same visual language as the live dashboard (/) */
+:root{--bg:oklch(12% .02 290);--panel:oklch(15.5% .025 290);--panel2:oklch(17% .028 290);--line:oklch(27% .04 290);--line2:oklch(22% .03 290);
+--fg:oklch(94% .012 290);--mut:oklch(70% .03 290);--dim:oklch(58% .03 290);--primary:oklch(62% .21 293);--accent:oklch(79% .13 180);
+--bad:oklch(68% .2 22);--ok:oklch(76% .15 160);--warn:oklch(80% .14 85);
+--serif:"Cormorant Garamond",Georgia,serif;--sans:Inter,ui-sans-serif,system-ui,sans-serif;--monof:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace}
+*{box-sizing:border-box}html{background:var(--bg)}
+body{margin:0;color:var(--fg);font:14px/1.55 var(--sans);min-height:100vh;background:
+ radial-gradient(900px 420px at 50% -120px,oklch(30% .12 293 / .55),transparent 70%),
+ radial-gradient(700px 380px at 100% 0,oklch(40% .1 180 / .12),transparent 70%),var(--bg)}
+a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+.mono{font-family:var(--monof)}
+nav{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:22px;padding:12px 28px;background:oklch(10% .02 290 / .85);backdrop-filter:blur(12px);border-bottom:1px solid var(--line2);flex-wrap:wrap}
+.logo{display:flex;align-items:center;gap:10px;font:500 11px/1.05 var(--monof);letter-spacing:.32em;color:var(--fg)}
+.orb{width:14px;height:22px;border-radius:7px;background:linear-gradient(180deg,var(--primary),var(--accent));box-shadow:0 0 14px oklch(62% .21 293 / .6)}
+nav .links{display:flex;gap:18px;flex-wrap:wrap;font-size:13px}nav .links a{color:var(--mut)}nav .links a:hover{color:var(--fg);text-decoration:none}
+nav .sp{flex:1}
+.wrap{max-width:1240px;margin:0 auto;padding:40px 28px}
+.pill{display:inline-flex;align-items:center;gap:6px;border:1px solid oklch(79% .13 180 / .45);color:var(--accent);background:oklch(79% .13 180 / .06);border-radius:999px;padding:2px 10px;font-size:11.5px}
+h1{margin:14px 0 0;font:400 clamp(36px,5vw,58px)/1.05 var(--serif);letter-spacing:-.01em}
+.grad{background:linear-gradient(90deg,oklch(66% .2 293),oklch(79% .13 180));-webkit-background-clip:text;background-clip:text;color:transparent}
+.lede{margin:14px 0 0;max-width:780px;color:var(--mut);font-size:15.5px}
+.ends{display:flex;flex-wrap:wrap;gap:8px;margin:22px 0 0}
+.end{display:inline-flex;align-items:center;gap:8px;background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 11px;font:12px var(--monof);color:var(--mut)}
+.end b{color:var(--fg);font-weight:500}
+.dot{width:8px;height:8px;border-radius:50%;background:var(--dim);flex:none}.dot.ok{background:var(--ok)}.dot.bad{background:var(--bad)}.dot.wait{background:var(--warn)}
+.grid{display:grid;gap:14px;margin-top:14px}.g2{grid-template-columns:minmax(0,1.25fr) minmax(0,1fr)}
+@media(max-width:1000px){.g2{grid-template-columns:minmax(0,1fr)}}
+.card{background:linear-gradient(180deg,var(--panel2),var(--panel));border:1px solid var(--line);border-radius:10px;padding:18px 20px;position:relative;min-width:0}
+.card::before{content:"";position:absolute;inset:0 0 auto 0;height:1px;background:linear-gradient(90deg,transparent,oklch(62% .21 293 / .5),oklch(79% .13 180 / .4),transparent)}
+.card h2{margin:0 0 2px;font:500 25px/1.15 var(--serif)}.card h3{margin:0 0 12px;font-size:12.5px;color:var(--mut);font-weight:400}
+.section{margin:38px 0 4px}.section .lab{font:500 11px var(--monof);letter-spacing:.32em;text-transform:uppercase;color:var(--accent)}
+.section h2{margin:6px 0 2px;font:400 32px/1.1 var(--serif)}.section span{color:var(--mut);font-size:13px}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+button,.btn{font:500 13px var(--sans);color:var(--fg);background:var(--panel2);border:1px solid var(--line);border-radius:8px;padding:9px 15px;cursor:pointer;min-height:40px}
+button:hover{border-color:oklch(45% .09 293)}button:disabled{opacity:.5;cursor:not-allowed}
+button.primary{background:linear-gradient(180deg,oklch(55% .2 293),oklch(48% .19 293));border-color:oklch(60% .2 293)}
+button.ghost{background:transparent}
+button.chipbtn{min-height:34px;padding:5px 11px;font:12px var(--monof);color:var(--mut)}
+button.chipbtn.sel{color:var(--fg);border-color:var(--primary);background:oklch(62% .21 293 / .12)}
+label{display:block;font:500 10.5px var(--monof);letter-spacing:.18em;text-transform:uppercase;color:var(--mut);margin:12px 0 5px}
+input,select,textarea{width:100%;font:13px var(--monof);color:var(--fg);background:oklch(11% .02 290);border:1px solid var(--line2);border-radius:8px;padding:9px 11px}
+input:focus,select:focus,textarea:focus,button:focus-visible{outline:2px solid oklch(62% .21 293 / .7);outline-offset:1px}
+textarea{resize:vertical;line-height:1.55;tab-size:2}
+.fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:0 10px}
+@media(max-width:640px){.fields{grid-template-columns:minmax(0,1fr)}}
+pre.out{margin:12px 0 0;background:oklch(10.5% .02 290);border:1px solid var(--line2);border-radius:8px;padding:12px 14px;font:12px/1.6 var(--monof);color:oklch(86% .015 290);white-space:pre-wrap;word-break:break-word;max-height:380px;overflow:auto}
+pre.out:empty::before{content:attr(data-empty);color:var(--dim)}
+.kv{display:grid;grid-template-columns:auto 1fr;gap:4px 14px;font-size:12.5px;margin-top:6px}.kv dt{color:var(--mut);font-family:var(--monof);font-size:11.5px}.kv dd{margin:0;font-family:var(--monof);word-break:break-all}
+.verdict{margin-top:12px;border-radius:8px;padding:11px 14px;font-size:13.5px;border:1px solid var(--line)}
+.verdict.ok{border-color:oklch(76% .15 160 / .5);background:oklch(76% .15 160 / .08)}
+.verdict.bad{border-color:oklch(68% .2 22 / .5);background:oklch(68% .2 22 / .08)}
+.note{color:var(--dim);font-size:12px;margin-top:10px}
+.warnbox{margin-top:10px;padding:10px 13px;border-radius:8px;border:1px solid oklch(80% .14 85 / .4);background:oklch(80% .14 85 / .07);color:oklch(88% .1 85);font-size:12.5px}
+details summary{cursor:pointer;color:var(--mut);font-size:13px;margin-top:22px}
+.toolbox{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+.desc{color:var(--mut);font-size:12.5px;margin-top:8px}
+footer{margin-top:44px;border-top:1px solid var(--line2);padding-top:20px;color:var(--dim);font-size:12px}
+</style></head><body>
+<nav><div class="logo"><span class="orb"></span><span>LEAN<br>SOLANA</span></div>
+ <div class="links"><a href="/">Live dashboard</a><a href="#prover">Prover</a><a href="#mcp">Lean MCP</a><a href="#molt">Molt</a><a href="/poc/">PoC apps</a><a href="https://github.com/Solizardking/lean-solana-client" target="_blank" rel="noopener">GitHub</a></div>
+ <div class="sp"></div>
+ <button id="walletBtn" class="primary">Connect wallet</button>
+</nav>
+<main class="wrap">
+<header>
+ <span class="pill">● console · prover · MCP · molt</span>
+ <h1>lean-solana-client, <span class="grad">one console.</span></h1>
+ <p class="lede">Prove a Lean theorem with the Clawd prover and get the Lean kernel's verdict, call the Lean Solana client's MCP tools (theorems, sBPF in Lean semantics, the differential test against Agave's VM, vote vectors, live benchmarks), and reach molt. Every response below comes from the live service. When a service is down, this page says so.</p>
+ <div class="ends" id="ends"></div>
+</header>
+
+<details id="cfg"><summary>Endpoints</summary>
+ <div class="card" style="margin-top:10px">
+  <h3>By default the page goes through this origin's proxies, so the browser needs no CORS. Change these to point at another host. Saved in this browser only.</h3>
+  <div class="fields">
+   <div><label for="cfgProver">Prover API base</label><input id="cfgProver" spellcheck="false"></div>
+   <div><label for="cfgMcp">Lean MCP endpoint</label><input id="cfgMcp" spellcheck="false"></div>
+   <div><label for="cfgMolt">Molt base</label><input id="cfgMolt" spellcheck="false"></div>
+  </div>
+  <div class="row" style="margin-top:12px"><button id="cfgSave">Save and reconnect</button><button id="cfgReset" class="ghost">Reset to defaults</button></div>
+ </div>
+</details>
+
+<!-- ── Prover ─────────────────────────────────────────────── -->
+<div class="section" id="prover"><div class="lab">prover.clawdcompute.us</div><h2>Prove it in Lean</h2>
+ <span>DeepSeek-Prover-V2-7B writes the proof, then the Lean kernel checks it. A proof only counts when the verifier accepts it and no holes remain. Proving and verifying need a wallet sign-in or a prover API key. The status check is public.</span></div>
+<div class="grid g2">
+ <div class="card">
+  <h2>Theorem</h2><h3>Write <span class="mono">sorry</span> where the prover should fill in a proof. Verify only checks the source as written.</h3>
+  <label for="src">Lean 4 source</label>
+  <textarea id="src" rows="12" spellcheck="false">theorem add_comm_example (a b : Nat) : a + b = b + a := by
+  sorry
+
+theorem lamports_split (total fee : Nat) (h : fee ≤ total) :
+    (total - fee) + fee = total := by
+  sorry</textarea>
+  <div class="fields">
+   <div><label for="project">Project</label><select id="project"><option value="core">core</option></select></div>
+   <div><label for="model">Model</label><select id="model"><option value="local">local (prover-7b)</option><option value="none">none (tactic search only)</option></select></div>
+   <div><label for="holeSec">Seconds per hole</label><input id="holeSec" type="number" min="5" max="600" value="120"></div>
+  </div>
+  <div class="row" style="margin-top:14px">
+   <button id="proveBtn" class="primary">Prove</button>
+   <button id="verifyBtn">Verify only</button>
+   <button id="stopBtn" class="ghost" disabled>Stop</button>
+   <span class="note mono" id="proveState" style="margin:0"></span>
+  </div>
+  <div id="verdict"></div>
+  <pre class="out" id="provedSrc" data-empty="The proved source appears here." style="display:none"></pre>
+ </div>
+ <div class="card">
+  <h2>Live log</h2><h3>The prover's NDJSON stream, as it arrives: log lines, model tokens, kernel verdict.</h3>
+  <pre class="out" id="proveLog" data-empty="Nothing running." style="max-height:560px;min-height:200px"></pre>
+ </div>
+</div>
+<div class="grid g2">
+ <div class="card">
+  <h2>Prover status</h2><h3>GET /v1/status, public</h3>
+  <dl class="kv" id="pStatus"><dt>state</dt><dd>checking…</dd></dl>
+ </div>
+ <div class="card">
+  <h2>Access</h2><h3>Sign in with a Solana wallet (SIWS: you sign a text challenge, never a transaction), or paste a prover API key.</h3>
+  <dl class="kv" id="authKv"><dt>wallet</dt><dd>not connected</dd><dt>prover session</dt><dd>none</dd></dl>
+  <div class="row" style="margin-top:12px"><button id="siwsBtn">Sign in to prover</button><button id="signoutBtn" class="ghost">Sign out</button></div>
+  <label for="apiKey">Prover API key (optional)</label>
+  <input id="apiKey" placeholder="lpk_…" spellcheck="false" autocomplete="off">
+  <div class="note">The key stays in this tab only (sessionStorage) and is sent only to the prover. Mint one at <a href="https://prover.clawdcompute.us" target="_blank" rel="noopener">prover.clawdcompute.us</a>. Lean source can run code (<span class="mono">#eval</span>) inside the prover's sandbox.</div>
+ </div>
+</div>
+
+<!-- ── Lean MCP ─────────────────────────────────────────────── -->
+<div class="section" id="mcp"><div class="lab">lean.clawdcompute.us/mcp</div><h2>The Lean Solana client's MCP tools</h2>
+ <span>Streamable-HTTP MCP. Each tool runs a real command or reads real files baked into the image. If a tool can't produce a result, it returns an error instead of a made-up one. Add <span class="mono">https://lean.clawdcompute.us/mcp</span> to any MCP client to get the same tools.</span></div>
+<div id="mcpLean"></div>
+
+<!-- ── Molt ─────────────────────────────────────────────── -->
+<div class="section" id="molt"><div class="lab">molt.clawdcompute.us</div><h2>Molt</h2>
+ <span>Probed live through <span class="mono">/molt</span>. If molt answers MCP at <span class="mono">/mcp</span>, its tools appear below and run like the Lean tools. Otherwise this panel shows what the host actually returned.</span></div>
+<div class="grid g2">
+ <div class="card"><h2>Reachability</h2><h3>GET on the molt base and its health route</h3>
+  <dl class="kv" id="moltProbe"><dt>state</dt><dd>checking…</dd></dl>
+  <pre class="out" id="moltBody" data-empty="No response body yet."></pre>
+ </div>
+ <div id="mcpMolt"></div>
+</div>
+
+<footer>Server: <span class="mono">demo/server.py</span> proxies <span class="mono">/mcp</span>, <span class="mono">/prover/*</span> and <span class="mono">/molt/*</span> without changing requests or responses. Prover session cookies are dropped. The page uses the session token as a Bearer header. Source: <a href="https://github.com/Solizardking/lean-solana-client" target="_blank" rel="noopener">lean-solana-client</a> · <a href="https://github.com/Solizardking/lean-prover" target="_blank" rel="noopener">lean-prover</a>.</footer>
+</main>
+
+<template id="mcpTpl">
+ <div class="card">
+  <div class="row" style="justify-content:space-between"><div><h2 data-r="title"></h2><h3 data-r="sub" style="margin-bottom:0"></h3></div>
+   <button data-r="connect">Connect</button></div>
+  <dl class="kv" data-r="info"><dt>state</dt><dd>not connected</dd></dl>
+  <div class="toolbox" data-r="tools"></div>
+  <div data-r="form"></div>
+  <pre class="out" data-r="out" data-empty="Pick a tool, then run it."></pre>
+ </div>
+</template>
+
+<script>
+"use strict";
+const $=id=>document.getElementById(id);
+const DEFAULTS={prover:"/prover",mcp:"/mcp",molt:"/molt"};
+const CFG=Object.assign({},DEFAULTS,JSON.parse(localStorage.getItem("lsc.console.cfg")||"{}"));
+const S={wallet:null,address:null,token:sessionStorage.getItem("lsc.prover.token")||null,session:null,abort:null};
+function el(tag,attrs={},...kids){const e=document.createElement(tag);for(const[k,v]of Object.entries(attrs)){if(k==="text")e.textContent=v;else if(k.startsWith("on"))e.addEventListener(k.slice(2),v);else e.setAttribute(k,v)}for(const c of kids)e.append(c);return e}
+function kv(dl,pairs){dl.replaceChildren(...pairs.flatMap(([k,v])=>[el("dt",{text:k}),el("dd",{text:v==null?"—":String(v)})]))}
+function short(a){return a?a.slice(0,4)+"…"+a.slice(-4):""}
+function b64(u8){let s="";for(const b of u8)s+=String.fromCharCode(b);return btoa(s)}
+
+/* ── endpoint chips ── */
+const ENDS={prover:{label:"prover",state:"wait",txt:"checking"},mcp:{label:"lean mcp",state:"wait",txt:"checking"},molt:{label:"molt",state:"wait",txt:"checking"}};
+function setEnd(k,state,txt){ENDS[k].state=state;ENDS[k].txt=txt;$("ends").replaceChildren(...Object.values(ENDS).map(e=>el("span",{class:"end"},el("span",{class:"dot "+e.state}),e.label+" ",el("b",{text:e.txt}))))}
+setEnd("prover","wait","checking");
+
+/* ── endpoint config ── */
+function fillCfg(){$("cfgProver").value=CFG.prover;$("cfgMcp").value=CFG.mcp;$("cfgMolt").value=CFG.molt}
+fillCfg();
+$("cfgSave").onclick=()=>{CFG.prover=$("cfgProver").value.trim().replace(/\/$/,"")||DEFAULTS.prover;CFG.mcp=$("cfgMcp").value.trim()||DEFAULTS.mcp;CFG.molt=$("cfgMolt").value.trim().replace(/\/$/,"")||DEFAULTS.molt;localStorage.setItem("lsc.console.cfg",JSON.stringify(CFG));location.reload()};
+$("cfgReset").onclick=()=>{localStorage.removeItem("lsc.console.cfg");location.reload()};
+
+/* ── wallet: Wallet Standard first, injected providers as fallback ── */
+const STD=[];
+function reg(...ws){for(const w of ws)if(w&&w.features&&w.features["solana:signMessage"]&&w.features["standard:connect"]&&!STD.includes(w))STD.push(w);return()=>{}}
+window.addEventListener("wallet-standard:register-wallet",e=>{try{e.detail({register:reg})}catch(_){}});
+window.dispatchEvent(new CustomEvent("wallet-standard:app-ready",{detail:{register:reg}}));
+function legacy(){return window.phantom?.solana||window.solflare||window.backpack||window.solana||null}
+async function connectWallet(){
+ if(STD.length){
+  const w=STD[0];const r=await w.features["standard:connect"].connect();const acct=(r.accounts&&r.accounts[0])||w.accounts[0];
+  if(!acct)throw new Error("the wallet returned no account");
+  S.wallet={name:w.name,sign:async bytes=>{const out=await w.features["solana:signMessage"].signMessage({account:acct,message:bytes});return(Array.isArray(out)?out[0]:out).signature}};
+  S.address=acct.address;
+ }else{
+  const p=legacy();if(!p)throw new Error("No Solana wallet found. Install Phantom, Solflare, Backpack or Clawd Wallet, then reload.");
+  const r=await p.connect();S.address=(r&&r.publicKey||p.publicKey).toString();
+  S.wallet={name:p.isPhantom?"Phantom":p.isSolflare?"Solflare":"wallet",sign:async bytes=>(await p.signMessage(bytes,"utf8")).signature};
+ }
+ renderAuth();
+}
+$("walletBtn").onclick=async()=>{try{await connectWallet()}catch(e){alert(e.message||String(e))}};
+function renderAuth(){
+ $("walletBtn").textContent=S.address?short(S.address):"Connect wallet";
+ kv($("authKv"),[["wallet",S.address?`${S.address} (${S.wallet?.name||"wallet"})`:"not connected"],
+  ["prover session",S.session?`signed in as ${short(S.session.wallet||S.session.address)}`:S.token?"token saved, not checked yet":"none"],
+  ["api key",$("apiKey").value?"set (this tab)":"none"]]);
+}
+$("apiKey").value=sessionStorage.getItem("lsc.prover.key")||"";
+$("apiKey").oninput=()=>{sessionStorage.setItem("lsc.prover.key",$("apiKey").value.trim());renderAuth()};
+
+/* ── prover ── */
+function proverHeaders(json=true){const h={};if(json)h["Content-Type"]="application/json";const k=$("apiKey").value.trim();if(k)h["Authorization"]="Bearer "+k;else if(S.token)h["Authorization"]="Bearer "+S.token;return h}
+async function pjson(path,opts={}){const r=await fetch(CFG.prover+path,Object.assign({headers:proverHeaders(!!opts.body)},opts));let j=null;try{j=await r.json()}catch(_){}if(!r.ok)throw new Error((j&&(j.error||j.detail))||`HTTP ${r.status}`);return j}
+async function proverStatus(){
+ try{
+  const s=await pjson("/v1/status");
+  kv($("pStatus"),[["lean",s.lean],["projects",(s.projects||[]).join(", ")],["model",s.model],["model ready",s.model_configured===false?"not configured":s.model_ready?"yes":"loading or asleep (wakes on first job)"],["busy",s.busy?"yes, one job at a time":"no"],["auth",s.auth+(s.api_keys?" + api keys":"")],["you",s.authenticated?"signed in as "+short(s.wallet):"not signed in"]]);
+  const sel=$("project"),cur=sel.value;sel.replaceChildren(...(s.projects||["core"]).map(p=>el("option",{value:p,text:p})));if((s.projects||[]).includes(cur))sel.value=cur;
+  if(s.authenticated){S.session={wallet:s.wallet}}else if(S.token&&!$("apiKey").value){S.session=null}
+  setEnd("prover",s.busy?"wait":"ok",s.busy?"busy":"up");renderAuth();
+ }catch(e){kv($("pStatus"),[["state","unreachable"],["error",e.message]]);setEnd("prover","bad","down")}
+}
+$("siwsBtn").onclick=async()=>{
+ try{
+  if(!S.address)await connectWallet();
+  const ch=await pjson("/v1/auth/challenge",{method:"POST",body:JSON.stringify({address:S.address})});
+  if(!confirm(`Your wallet will be asked to sign this text. It is not a transaction and moves no funds:\n\n${ch.message}`))return;
+  const sig=await S.wallet.sign(new TextEncoder().encode(ch.message));
+  const v=await pjson("/v1/auth/verify",{method:"POST",body:JSON.stringify({address:S.address,message:ch.message,signature:b64(sig)})});
+  S.token=v.session_token;sessionStorage.setItem("lsc.prover.token",S.token);S.session={wallet:v.address||S.address};
+  renderAuth();proverStatus();
+ }catch(e){alert("Sign-in failed: "+(e.message||e))}
+};
+$("signoutBtn").onclick=async()=>{try{if(S.token)await fetch(CFG.prover+"/v1/auth/logout",{method:"POST",headers:proverHeaders()})}catch(_){}S.token=null;S.session=null;sessionStorage.removeItem("lsc.prover.token");renderAuth();proverStatus()};
+
+function logLine(t){const p=$("proveLog");p.textContent+=t;p.scrollTop=p.scrollHeight}
+async function runProver(kind){
+ if(!$("apiKey").value.trim()&&!S.token){alert("Sign in to the prover with your wallet, or paste a prover API key, first.");return}
+ $("proveLog").textContent="";$("verdict").replaceChildren();$("provedSrc").style.display="none";
+ $("proveBtn").disabled=$("verifyBtn").disabled=true;$("stopBtn").disabled=false;$("proveState").textContent=kind+" running…";
+ S.abort=new AbortController();const t0=performance.now();
+ const body=kind==="prove"?{source:$("src").value,project:$("project").value,model:$("model").value,hole_seconds:+$("holeSec").value||120}:{source:$("src").value,project:$("project").value};
+ let result=null;
+ try{
+  const r=await fetch(CFG.prover+"/v1/"+kind,{method:"POST",headers:proverHeaders(),body:JSON.stringify(body),signal:S.abort.signal});
+  if(!r.ok){let j=null;try{j=await r.json()}catch(_){}throw new Error((j&&j.error)||`HTTP ${r.status}`+(r.status===429?" (the prover runs one job at a time; try again shortly)":""))}
+  const rd=r.body.getReader(),dec=new TextDecoder();let buf="",inModel=false;
+  for(;;){const{value,done}=await rd.read();if(done)break;buf+=dec.decode(value,{stream:true});let i;
+   while((i=buf.indexOf("\n"))>=0){const line=buf.slice(0,i).trim();buf=buf.slice(i+1);if(!line)continue;let ev;try{ev=JSON.parse(line)}catch(_){logLine(line+"\n");continue}
+    if(ev.type==="ping")continue;
+    if(ev.type==="log"){if(inModel){logLine("\n");inModel=false}logLine(ev.line+"\n")}
+    else if(ev.type==="model_start"){logLine(`\n── model attempt ${ev.n} (${ev.model}) ──\n`);inModel=true}
+    else if(ev.type==="model_delta"){logLine(ev.text)}
+    else if(ev.type==="model_end"){logLine(`\n── ${ev.seconds}s, ${ev.chars} chars ──\n`);inModel=false}
+    else if(ev.type==="result"){result=ev}
+    else if(ev.type==="error"){throw new Error(ev.error||"prover error")}
+   }}
+  if(buf.trim()){try{const ev=JSON.parse(buf);if(ev.type==="result")result=ev}catch(_){}}
+  showResult(kind,result,((performance.now()-t0)/1000).toFixed(1));
+ }catch(e){if(e.name==="AbortError")logLine("\n[stopped in this browser; the prover may finish the job on its side]\n");else{$("verdict").replaceChildren(el("div",{class:"verdict bad",text:e.message}))}}
+ finally{$("proveBtn").disabled=$("verifyBtn").disabled=false;$("stopBtn").disabled=true;$("proveState").textContent="";S.abort=null;proverStatus()}
+}
+function showResult(kind,r,secs){
+ if(!r){$("verdict").replaceChildren(el("div",{class:"verdict bad",text:"The stream ended without a result."}));return}
+ const ok=kind==="prove"?(r.verified===true&&r.remaining===0):r.verified===true;
+ const head=kind==="prove"?(ok?`Proved and kernel-checked: ${r.solved} hole(s) solved, 0 left.`:`Not proved: ${r.solved} solved, ${r.remaining} remaining.`):(ok?"The Lean kernel accepted the source.":"The Lean kernel did not accept the source.");
+ const box=el("div",{class:"verdict "+(ok?"ok":"bad")},el("div",{text:head}),el("div",{class:"note mono",text:`verdict: ${r.verdict||r.text||"—"} · ${r.seconds??secs}s${r.model?" · model "+r.model:""}`}));
+ if(r.summary)box.append(el("div",{class:"note",text:r.summary}));
+ if(kind==="verify"&&r.text)box.append(el("pre",{class:"out",text:r.text}));
+ $("verdict").replaceChildren(box);
+ if(r.proved_source){const p=$("provedSrc");p.textContent=r.proved_source;p.style.display="block"}
+}
+$("proveBtn").onclick=()=>runProver("prove");
+$("verifyBtn").onclick=()=>runProver("verify");
+$("stopBtn").onclick=()=>S.abort&&S.abort.abort();
+
+/* ── MCP client (streamable HTTP, JSON or SSE replies) ── */
+class Mcp{
+ constructor(url){this.url=url;this.sid=null;this.id=0;this.proto="2025-06-18"}
+ async rpc(method,params,notify=false){
+  const h={"Content-Type":"application/json","Accept":"application/json, text/event-stream"};
+  if(this.sid)h["Mcp-Session-Id"]=this.sid;if(this.inited)h["MCP-Protocol-Version"]=this.proto;
+  const msg={jsonrpc:"2.0",method};if(params!==undefined)msg.params=params;const id=notify?null:++this.id;if(!notify)msg.id=id;
+  const r=await fetch(this.url,{method:"POST",headers:h,body:JSON.stringify(msg)});
+  const sid=r.headers.get("mcp-session-id");if(sid)this.sid=sid;
+  if(notify)return null;
+  const ct=r.headers.get("content-type")||"",text=await r.text();
+  if(!r.ok&&!text.trim().startsWith("{")&&!ct.includes("event-stream"))throw new Error(`HTTP ${r.status}: ${text.slice(0,200)}`);
+  let reply=null;
+  if(ct.includes("event-stream")){for(const blk of text.split(/\n\n/)){const data=blk.split("\n").filter(l=>l.startsWith("data:")).map(l=>l.slice(5).trim()).join("\n");if(!data)continue;try{const m=JSON.parse(data);if(m.id===id){reply=m;break}}catch(_){}}}
+  else{try{reply=JSON.parse(text)}catch(_){throw new Error(`HTTP ${r.status}: not JSON-RPC (${text.slice(0,160)})`)}}
+  if(!reply)throw new Error("no reply for request "+id);
+  if(reply.jsonrpc!=="2.0")throw new Error(`HTTP ${r.status}: `+(typeof reply.error==="string"?reply.error:"not a JSON-RPC reply"));
+  if(reply.error)throw new Error(`${reply.error.code}: ${reply.error.message}`);
+  return reply.result;
+ }
+ async init(){const r=await this.rpc("initialize",{protocolVersion:this.proto,capabilities:{},clientInfo:{name:"lean-solana-client-console",version:"1"}});if(r&&r.protocolVersion)this.proto=r.protocolVersion;this.inited=true;try{await this.rpc("notifications/initialized",undefined,true)}catch(_){}return r}
+}
+function mcpPanel(mount,{key,title,sub,url,quick=[],auto=true}){
+ const n=$("mcpTpl").content.firstElementChild.cloneNode(true);const R=k=>n.querySelector(`[data-r="${k}"]`);
+ R("title").textContent=title;R("sub").textContent=sub;mount.append(n);
+ let client=null,tools=[],sel=null;
+ async function connect(){
+  R("connect").disabled=true;kv(R("info"),[["state","connecting…"],["endpoint",url]]);setEnd(key,"wait","connecting");
+  try{
+   client=new Mcp(url);const info=await client.init();const tl=await client.rpc("tools/list",{});tools=(tl&&tl.tools)||[];
+   kv(R("info"),[["server",`${info.serverInfo?.name||"?"} ${info.serverInfo?.version||""}`],["protocol",client.proto],["tools",tools.length],["endpoint",url]]);
+   setEnd(key,"ok",tools.length+" tools");
+   R("tools").replaceChildren(...tools.map(t=>el("button",{class:"chipbtn",type:"button",text:t.name,onclick:()=>pick(t)})));
+   const first=tools.find(t=>quick.includes(t.name))||tools[0];if(first)pick(first);
+  }catch(e){kv(R("info"),[["state","not reachable as MCP"],["error",e.message],["endpoint",url]]);setEnd(key,"bad","down");R("tools").replaceChildren()}
+  R("connect").disabled=false;R("connect").textContent="Reconnect";
+ }
+ function pick(t){
+  sel=t;[...R("tools").children].forEach(b=>b.classList.toggle("sel",b.textContent===t.name));
+  const props=(t.inputSchema&&t.inputSchema.properties)||{},req=new Set((t.inputSchema&&t.inputSchema.required)||[]);
+  const form=el("div");if(t.description)form.append(el("div",{class:"desc",text:t.description}));
+  const grid=el("div",{class:"fields"});
+  for(const[name,sch]of Object.entries(props)){
+   const id=`${key}-${t.name}-${name}`,type=sch.type||"string";let input;
+   if(sch.enum){input=el("select",{id});for(const v of sch.enum)input.append(el("option",{value:String(v),text:String(v)}))}
+   else if(type==="boolean"){input=el("select",{id},el("option",{value:"",text:"(unset)"}),el("option",{value:"true",text:"true"}),el("option",{value:"false",text:"false"}))}
+   else if(type==="object"||type==="array"){input=el("textarea",{id,rows:"3",placeholder:type==="array"?"[ … ] JSON":"{ … } JSON",spellcheck:"false"})}
+   else{input=el("input",{id,type:type==="integer"||type==="number"?"number":"text",placeholder:sch.default!=null?String(sch.default):"",spellcheck:"false"})}
+   input.dataset.name=name;input.dataset.type=type;
+   grid.append(el("div",{},el("label",{for:id,text:name+(req.has(name)?" *":"")}),input));
+  }
+  if(Object.keys(props).length)form.append(grid);
+  form.append(el("div",{class:"row",style:"margin-top:12px"},el("button",{class:"primary",type:"button",text:"Run "+t.name,onclick:()=>run(grid)})));
+  R("form").replaceChildren(form);R("out").textContent="";
+ }
+ async function run(grid){
+  const args={};
+  for(const i of grid.querySelectorAll("[data-name]")){const v=i.value.trim();if(v==="")continue;const ty=i.dataset.type;
+   try{args[i.dataset.name]=ty==="integer"||ty==="number"?Number(v):ty==="boolean"?v==="true":ty==="object"||ty==="array"?JSON.parse(v):v}catch(_){R("out").textContent=`${i.dataset.name}: not valid JSON`;return}}
+  R("out").textContent=`calling ${sel.name}…`;const t0=performance.now();
+  try{
+   const res=await client.rpc("tools/call",{name:sel.name,arguments:args});
+   const parts=(res.content||[]).map(c=>c.type==="text"?pretty(c.text):`[${c.type} content]`);
+   if(res.structuredContent&&!parts.length)parts.push(JSON.stringify(res.structuredContent,null,2));
+   R("out").textContent=(res.isError?"TOOL ERROR\n":"")+parts.join("\n\n")+`\n\n· ${((performance.now()-t0)/1000).toFixed(2)}s`;
+  }catch(e){R("out").textContent="error: "+e.message}
+ }
+ function pretty(t){try{return JSON.stringify(JSON.parse(t),null,2)}catch(_){return t}}
+ R("connect").onclick=connect;if(auto)connect();
+}
+
+/* ── molt reachability probe ── */
+async function probeMolt(){
+ const rows=[];let shown=false;
+ for(const p of["/","/healthz"]){
+  try{const r=await fetch(CFG.molt+p,{headers:{Accept:"application/json, text/html;q=0.9, */*;q=0.5"}});const t=await r.text();
+   let note=r.status+" "+(r.headers.get("content-type")||"");
+   if(r.status===502){try{note+=" · "+JSON.parse(t).error}catch(_){}}
+   rows.push([p,note]);if(!shown&&r.status!==502&&r.status!==404){$("moltBody").textContent=t.slice(0,2000)+(t.length>2000?"\n…":"");shown=true}}
+  catch(e){rows.push([p,"failed: "+e.message])}
+ }
+ kv($("moltProbe"),rows.concat([["base",CFG.molt]]));
+}
+
+setEnd("mcp","wait","checking");setEnd("molt","wait","checking");
+mcpPanel($("mcpLean"),{key:"mcp",title:"Lean MCP",sub:"Tools as the server lists them (tools/list), with input forms built from each tool's schema",url:CFG.mcp,quick:["lean_client_status"]});
+mcpPanel($("mcpMolt"),{key:"molt",title:"Molt tools",sub:"MCP at "+CFG.molt+"/mcp",url:CFG.molt+"/mcp"});
+renderAuth();proverStatus();probeMolt();setInterval(proverStatus,30000);
+</script>
+</body></html>
