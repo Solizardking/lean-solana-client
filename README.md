@@ -314,6 +314,7 @@ lake build
 ./tests/run_p2_crypto.sh && ./tests/run_quic.sh     # P2 crypto + RFC 9001 Appendix A (pyca/cryptography oracle)
 ./tests/run_gossip.sh && ./tests/run_vote.sh       # P3 gossip vectors + loopback, P5 vote byte vectors
 ./tests/run_shred.sh                               # P3 Merkle shred parse + root + leader-signature vectors
+python3 scripts/attest_programs.py attest/percolator-mainnet.json   # read-only: deployed bytecode + upgrade authority vs pinned hashes
 ./tests/run_quic_interop.sh                        # needs aioquic; optional quinn-perf and a LOCAL solana-test-validator
 ./.lake/build/bin/lsc build out/pingpong prog/pp_lib.lean prog/pingpong.lean && ./out/pingpong
 ./.lake/build/bin/lsc build out/stream   prog/pp_lib.lean prog/stream.lean   && ./out/stream
@@ -341,6 +342,7 @@ file out/pingpong   # ELF 64-bit LSB executable, statically linked
 | `prog/solana/` | legacy transfer transaction builder, the `lsc-tpu` driver, and the P5 vote encoder / signed vote tx (`vote.lean`) |
 | `prog/gossip/` | P3 gossip spy node: bincode CrdsData parser, signed PullRequests, Ping/Pong, UDP loop |
 | `prog/shred/` | P3 Merkle shred parser and verifier (Agave 4.4.2 layout): headers, Merkle root from the in-shred proof, leader signature |
+| `attest/`, `scripts/attest_programs.py` | read-only on-chain attestation: is the deployed program the pinned build, and is its upgrade authority burned? Pin files, findings and how to run in [attest/README.md](attest/README.md); recorded runs in `evidence/attest/` |
 | `tests/` | effect, closure, array, SHA, ed25519, P2 crypto, RFC 9001, QUIC fuzz and interop, gossip wire and vote byte-vector tests (RFC 8032 vectors in `tests/crypto/vectors/`) |
 | `demo/` | live dashboard: lsc live programs, C/openssl/libsodium baselines, stdlib server, single-page UI (`./demo/run.sh`) |
 | `evidence/` | raw benchmark output, strace, and the throwaway C baseline |
