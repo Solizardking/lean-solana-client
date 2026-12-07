@@ -50,6 +50,9 @@ jobs:
           ./tests/run_closures.sh
           ./tests/run_arrays.sh
 
+      - name: Shred parser + Merkle verifier vectors (P3)
+        run: ./tests/run_shred.sh
+
   sos:
     name: sos (lake build)
     runs-on: ubuntu-latest

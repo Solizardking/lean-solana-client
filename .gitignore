@@ -19,6 +19,7 @@ tests/solana/expected_agave.lean
 tests/solana/init_expected.lean
 tests/solana/switch_expected.lean
 tests/gossip/expected.lean
+tests/shred/expected.lean
 
 # Lean MCP build artifacts
 mcp/.build-ctx/

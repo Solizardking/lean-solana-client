@@ -68,7 +68,7 @@ main() {
     python3 -c "import nacl" 2>/dev/null || echo "note: PyNaCl missing -> libsodium oracle/baseline rows unavailable (pip install pynacl)"
     python3 -c "import cryptography" 2>/dev/null || echo "note: pyca/cryptography missing -> run_p2_crypto's oracle cannot generate vectors, that suite will FAIL on the oracle, not on lsc (pip install cryptography)"
     local s rc
-    for s in run_effects run_closures run_arrays run_sha run_ed25519 run_p2_crypto run_quic run_gossip run_simd run_vote run_tower run_init run_switch; do
+    for s in run_effects run_closures run_arrays run_sha run_ed25519 run_p2_crypto run_quic run_gossip run_simd run_vote run_tower run_init run_switch run_shred; do
       echo "### tests/$s.sh"
       timeout 1800 bash "tests/$s.sh" >"$TMP/$s.log" 2>&1; rc=$?
       if [ "$rc" -eq 0 ]; then
