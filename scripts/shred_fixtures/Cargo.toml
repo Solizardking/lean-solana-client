@@ -12,7 +12,7 @@ solana-ledger = { version = "=4.4.2", features = ["agave-unstable-api"] }
 solana-keypair = "4"
 solana-signer = "4"
 solana-hash = "4.6"
-ed25519-dalek = "2"
+ed25519-dalek = "3"
 
 # Mirrors [patch.crates-io] in Agave v4.4.2's workspace Cargo.toml (tag
 # v4.4.2, commit 1def29e): solana-ledger's blockstore needs Anza's rocksdb
