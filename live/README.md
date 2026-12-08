@@ -1,7 +1,7 @@
 # clawd-live — realtime front end
 
 **Solana × Lean — Proofs, not promises.** A dark, Clawd Compute-styled live dashboard for the whole
-Lean Solana client stack on Fly, served at <https://live.clawdcompute.us>.
+Lean Solana client stack on Fly, served at <https://lean.clawdcompute.us/>.
 
 ```
 browser ──SSE /api/events──▶ clawd-live (Node, zero deps)
@@ -9,7 +9,7 @@ browser ──SSE /api/events──▶ clawd-live (Node, zero deps)
                               ├─ 6PN  musebook-gossip.internal:8080/status.json                every 3 s
                               ├─ 6PN  *.internal AAAA (which apps have running machines)       every 15 s
                               ├─ 6PN  musebook-prover.internal:8080/healthz  only if already running, every 60 s (never wakes it)
-                              ├─ HTTPS lean-mcp.clawdcompute.us/mcp  lean_client_status every 20 s while someone is watching
+                              ├─ HTTPS musebook-lean-poc.fly.dev/mcp  lean_client_status every 20 s while someone is watching
                               ├─ HTTPS mcp.clawdcompute.us/mcp  tools/list every 5 min
                               └─ HTTPS api.mainnet-beta.solana.com getSlot/getEpochInfo every 5 s (reference)
 ```
@@ -20,6 +20,9 @@ health, prover (cached, never woken), theorem explorer + axiom audit, live `lean
 an sBPF assembler/playground (`lean_execute_sbpf`), the Lean-vs-solana-sbpf differential
 (`lean_compare_agave`), vote conformance suites (`lean_vote_proof`), crypto benchmarks
 (`lean_benchmarks`), and the MCP gateway with copy-paste agent config.
+
+The public dashboard uses the Lean client MCP, not the operator prover at
+<https://lean-mcp.clawdcompute.us/mcp>. Keep credentials out of the dashboard.
 
 ## Honesty / safety rules baked in
 - Real data only. Anything unreachable renders as **unavailable** with the reason.

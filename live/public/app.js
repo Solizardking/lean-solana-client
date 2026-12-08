@@ -298,15 +298,15 @@ $("#vt-go").addEventListener("click", async (e) => { pill($("#vt-pill"), "warn",
 $("#bn-go").addEventListener("click", async (e) => { pill($("#bn-pill"), "warn", "running…"); try { const r = await callTool("lean_benchmarks", { suite: "crypto" }, e.target); S.tools.lean_benchmarks = r; renderTool("lean_benchmarks"); } catch (err) { pill($("#bn-pill"), "bad", err.message); } });
 
 // ------------------------------------------------------------ MCP snippets
-$("#snip-json").textContent = JSON.stringify({ mcpServers: { "clawd-compute": { url: "https://mcp.clawdcompute.us/mcp" }, "lean-solana-client": { url: "https://lean-mcp.clawdcompute.us/mcp" } } }, null, 2);
-$("#snip-curl").textContent = `curl -s https://lean-mcp.clawdcompute.us/mcp \\
+$("#snip-json").textContent = JSON.stringify({ mcpServers: { "clawd-compute": { url: "https://mcp.clawdcompute.us/mcp" }, "lean-solana-client": { url: "https://musebook-lean-poc.fly.dev/mcp" } } }, null, 2);
+$("#snip-curl").textContent = `curl -s https://musebook-lean-poc.fly.dev/mcp \\
   -H 'content-type: application/json' \\
   -H 'accept: application/json, text/event-stream' \\
   -d '{"jsonrpc":"2.0","id":1,"method":"tools/call",
-       "params":{"name":"lean_execute_sbpf",
-                 "arguments":{"program_hex":"b70000000600000027000000070000009500000000000000"}}}'`;
+       "params":{"name":"lean_list_theorems",
+                 "arguments":{"module":"Poc.Amm","limit":20}}}'`;
 $("#endpoints").innerHTML = [
-  ["Portal (all tools)", "https://mcp.clawdcompute.us/mcp"], ["Lean MCP (12 tools)", "https://lean-mcp.clawdcompute.us/mcp"], ["Lean dashboard", "https://lean.clawdcompute.us"],
+  ["Portal (all tools)", "https://mcp.clawdcompute.us/mcp"], ["Lean client MCP (public modes)", "https://musebook-lean-poc.fly.dev/mcp"], ["Operator prover MCP (key required)", "https://lean-mcp.clawdcompute.us/mcp"], ["Lean dashboard", "https://lean.clawdcompute.us"],
   ["Gossip status", "https://gossip.clawdcompute.us/status"], ["Prover API (token-gated)", "https://prover.clawdcompute.us/healthz"], ["Proofs service", "solanaos-lean-proofs.internal (Fly 6PN only)"],
   ["This page · SSE stream", location.origin + "/api/events"], ["This page · JSON snapshot", location.origin + "/api/state"],
 ].map(([k, v]) => `<tr><td>${esc(k)}</td><td>${/^https?:\/\//.test(v) ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(v.replace(/^https?:\/\//, ""))}</a>` : esc(v)}</td></tr>`).join("");

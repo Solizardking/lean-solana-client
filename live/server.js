@@ -9,7 +9,7 @@ const path = require("path");
 const dns = require("dns").promises;
 
 const PORT = +(process.env.PORT || 8080);
-const LEAN_MCP_URL = process.env.LEAN_MCP_URL || "https://lean-mcp.clawdcompute.us/mcp";
+const LEAN_MCP_URL = process.env.LEAN_MCP_URL || "https://musebook-lean-poc.fly.dev/mcp";
 const PORTAL_URL = process.env.PORTAL_URL || "https://mcp.clawdcompute.us/mcp";
 const PUBLIC_RPC = process.env.PUBLIC_RPC || "https://api.mainnet-beta.solana.com";
 const VALIDATOR_STATUS = process.env.VALIDATOR_STATUS || "http://musebook-validator.internal:8080/status.json";
