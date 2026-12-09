@@ -88,3 +88,22 @@ from any client. Upstreams are set with `LEAN_MCP_UPSTREAM`, `PROVER_UPSTREAM` a
 
 Caveat: the prover limits sign-in challenges to 10 a minute per client IP, and through the proxy
 every console user shares this server's IP.
+
+## App server (`app_server.py`)
+
+The clawd-lean-web app: the landing site, HABIT//CHECK at `/check`
+(`check.py` / `check_page.py`), and a Streamable HTTP MCP server at
+`/mcp` with the Lean explorer tools (backed by
+aggregate.clawdcompute.us) plus `pq_registry_lookup`. The same lookup is
+served over HTTP at `GET /pq/registry?wallet=<addr>&cluster=mainnet|devnet`:
+it derives the wallet's Clawd PQ key registry record PDA, decodes the
+120-byte record (`pq_registry.py`, layout per the registry interface
+crate), and returns the registered schemes and the SHA-256 Merkle
+commitment over the wallet's PQ public keys — `{"registered": false}`
+when the wallet has no record. RPC endpoints default to the public
+cluster endpoints (`PQ_RPC_MAINNET` / `PQ_RPC_DEVNET` override).
+
+```bash
+docker build -f demo/Dockerfile.appserver .   # cloud image (Railway)
+python3 demo/app_server.py                    # local, :8080
+```

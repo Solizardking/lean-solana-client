@@ -12,8 +12,13 @@ adds the HABIT//CHECK module (check.py, from the lean demo) at /check*:
     GET  /check/api/report    ?id= -> full report JSON
     POST /mcp                 Streamable HTTP MCP server ("clawd-lean"):
                               read-only Lean explorer tools backed by the
-                              aggregator at aggregate.clawdcompute.us
+                              aggregator at aggregate.clawdcompute.us,
+                              plus pq_registry_lookup (PQ key registry
+                              read path, see pq_registry.py)
     GET  /mcp                 405 {"error":"method not allowed"}
+    GET  /pq/registry         ?wallet=<addr>&cluster=mainnet|devnet ->
+                              the wallet's PQ key registry record as JSON
+                              ({"registered": false, ...} when it has none)
 
 Stdlib only. The v5 response-header set (content types, cache-control,
 security headers) is replicated on the legacy routes so the swap is
@@ -48,6 +53,11 @@ try:
     import check as habit_check  # noqa: E402  (HABIT//CHECK — additive /check routes)
 except Exception:  # pragma: no cover — a check-module failure must never break the site
     habit_check = None
+
+try:
+    import pq_registry  # noqa: E402  (PQ key registry read path — /pq/registry + MCP tool)
+except Exception:  # pragma: no cover — registry failure must never break the site
+    pq_registry = None
 
 
 # ── MCP server (/mcp) ────────────────────────────────────────────────────────
@@ -112,6 +122,16 @@ def _tool_lean_live(_args):
     return _agg_get("/api/live")
 
 
+def _tool_pq_registry_lookup(args):
+    if pq_registry is None:
+        raise UpstreamError("pq registry module unavailable")
+    try:
+        return pq_registry.lookup(args.get("wallet") or "",
+                                  args.get("cluster") or "mainnet")
+    except pq_registry.RegistryError as e:
+        raise UpstreamError(str(e))
+
+
 def _tool_lean_health(_args):
     agg = _agg_get("/api/health")
     return {
@@ -163,6 +183,33 @@ MCP_TOOLS = [
         "inputSchema": {"type": "object", "properties": {},
                         "additionalProperties": False},
         "handler": _tool_lean_live,
+    },
+    {
+        "name": "pq_registry_lookup",
+        "description": "Look up a Solana wallet's record in the Clawd PQ "
+                       "key registry: derives the record PDA "
+                       "([\"pq-key-registry\", authority]) for the "
+                       "registry program, fetches and decodes the "
+                       "120-byte record, and returns the registered "
+                       "schemes (fn-dsa-512 is Falcon-512) and the "
+                       "SHA-256 Merkle commitment over the wallet's PQ "
+                       "public keys (the keys themselves are not stored "
+                       "on chain; they are proven against the commitment "
+                       "off chain). Returns registered=false when the "
+                       "wallet has no record. cluster defaults to "
+                       "mainnet; devnet selects the devnet program.",
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "wallet": {"type": "string",
+                           "description": "Base58 Ed25519 wallet address."},
+                "cluster": {"type": "string", "enum": ["mainnet", "devnet"],
+                            "description": "Cluster to read (default mainnet)."},
+            },
+            "required": ["wallet"],
+            "additionalProperties": False,
+        },
+        "handler": _tool_pq_registry_lookup,
     },
     {
         "name": "lean_health",
@@ -314,10 +361,32 @@ class H(BaseHTTPRequestHandler):
                 separators=(",", ":"))
             self._send_v5(200, payload, "application/json", "no-store")
             return
+        if path == "/pq/registry":
+            self._handle_pq_registry()
+            return
         if habit_check is not None and self.path.startswith("/check"):
             if habit_check.handle_get(self):
                 return
         self._not_found()
+
+    def _handle_pq_registry(self):
+        if pq_registry is None:
+            self._send(503, json.dumps({"error": "pq registry unavailable"}))
+            return
+        from urllib.parse import parse_qs, urlparse
+        q = parse_qs(urlparse(self.path).query)
+        wallet = (q.get("wallet") or [""])[0]
+        cluster = (q.get("cluster") or ["mainnet"])[0]
+        if not wallet:
+            self._send(400, json.dumps(
+                {"error": "wallet query parameter is required"}))
+            return
+        try:
+            data = pq_registry.lookup(wallet, cluster)
+        except pq_registry.RegistryError as e:
+            self._send(400, json.dumps({"error": str(e)}))
+            return
+        self._send(200, json.dumps(data))
 
     def do_HEAD(self):
         path = self.path.split("?")[0]
