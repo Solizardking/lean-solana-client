@@ -21,6 +21,28 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 
 The [Lean Directory report](https://lean.directory/v1/tools/clawd-lean-solana-client) records an independent kernel check of eight compiler modules and 32 theorems at `4c7dda0`. Its scope excludes the PoC and Metaplex modules and does not cover the whole client.
 
+## Verify a Solana shred locally
+
+On Linux x86-64 with the pinned Lean toolchain and Python 3:
+
+```sh
+lake build
+bash scripts/build_shred_receipt.sh
+python3 scripts/shred_receipt.py --leader-slot 1000 \
+  --leader-pubkey "$(xxd -p -c 64 tests/shred/fixtures/leader.bin)" \
+  tests/shred/fixtures/data_00.bin
+```
+
+The CLI checks one raw Agave-format Merkle shred against a slot and leader
+key you supply. It emits a JSON receipt with the payload SHA-256, slot,
+signed Merkle root, and a list of checks it did not perform. The sample
+uses an Agave-generated fixture; it is not a mainnet capture. The receipt
+does not establish leader-schedule authenticity, finality, or replay.
+
+For a separate replay evidence check, see the [bank-hash transcript
+comparison](docs/REPLAY-PARITY.md). It compares externally pinned artifacts
+and does not execute a ledger.
+
 ## Progress
 
 | Phase | Scope | Status |
