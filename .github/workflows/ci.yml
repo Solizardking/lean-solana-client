@@ -43,6 +43,17 @@ jobs:
       - name: lake build
         run: lake build
 
+      - name: Build PoC executables and Metaplex models
+        run: lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap Metaplex
+
+      - name: Check standalone Lean proof files
+        run: |
+          for proof in proofs/*.lean; do
+            echo "Checking $proof"
+            # WireShims currently uses deprecated names and an implicit binder.
+            lake env lean -DwarningAsError=true -Dlinter.deprecated=false -Dlinter.unusedVariables=false "$proof"
+          done
+
       - name: Cheap tests (effects, closures, arrays)
         run: |
           set -e
