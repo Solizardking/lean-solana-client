@@ -32,6 +32,7 @@ this slice: `ledger/src/shred.rs`, `shred/merkle.rs`,
 | Vector generator | `scripts/gen_shred_expected.py`: builds a signed 3-data + 2-code FEC set (proof size 3, so the odd-level duplication path is exercised); the tree is built bottom-up like `MerkleTree::try_new_with_len`, while the Lean side walks each shred's proof; pure-Python ed25519 signing self-checked against RFC 8032 TEST 1 |
 | Tests | `tests/shred/vectors.lean`, `tests/run_shred.sh` (6 tests: parse-data, parse-code, merkle-root, leader-sig, tamper, reject); also in `bench.sh` and CI |
 | Agave fixture | `tests/shred/fixtures/`: 64 real shreds (one 32:32 FEC set: proof size 6, resigned, last in slot) written by Agave v4.4.2's own `Shredder` through `scripts/shred_fixtures` (solana-ledger =4.4.2 with Agave's own lockfile pins and rocksdb patch, rustc 1.98.1 as Agave pins). Before writing, every shred passed Agave's `Shred::verify`, a deserialize round trip and ed25519-dalek `verify_strict` over Agave's root. Provenance in the fixture README |
+| Operator CLI (Dec 10) | `scripts/lean_shred_verify.py` (`lean-shred-verify`): raw files, directories or pcaps plus a trusted leader schedule in → one `lsc.shred-batch-receipt.v1` JSON receipt out (per slot and FEC set: signed Merkle root, leader-signature result, conflicting signed roots, completeness; every rejected input with its reason; the checks not performed). `tests/shred/batch_test.py` (13 tests). `scripts/release_shred_verifier.sh` builds a pinned Linux x86-64 tarball: backend built twice and compared, tests run, deterministic archive, self-test from an unpacked copy. Operator guide: [docs/SHRED-VERIFIER.md](docs/SHRED-VERIFIER.md) |
 | Agave tests | `tests/shred/agave.lean` (5 tests: agave-parse, agave-root, agave-sig, agave-data, agave-tamper), fed on stdin by `scripts/shred_agave_bin.py`, which only transcribes the bytes plus Agave's own kind, index and root labels |
 
 Sanity checks mirrored from Agave: payload length, LAST_SHRED_IN_SLOT
@@ -69,7 +70,9 @@ checks, and the retransmitter signature on resigned shreds.
    The Agave fixture already holds a full 32:32 set with Agave's own parity
    (reed-solomon-erasure 6.0.0), so recovery can be tested by dropping up
    to 32 shards and comparing against the committed bytes.
-2. A mainnet Turbine capture as a third vector source.
+2. A mainnet Turbine capture as a third vector source, run through
+   `lean-shred-verify` against the epoch's schedule from our own node. Needs
+   an authorized raw-shred feed; the Fly service exposes gossip only.
 3. Reassemble data shreds into entries for a slot; report incomplete slots.
 4. A UDP receiver on the Fly host feeding the dashboard: shreds/s, verified,
    rejected by reason.
