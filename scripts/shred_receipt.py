@@ -19,7 +19,17 @@ import sys
 
 SCHEMA = "lsc.shred-receipt.v1"
 MAX_PAYLOAD = 1228
-BACKEND = Path(__file__).resolve().parents[1] / "out" / "shred_receipt_backend"
+def _backend_path():
+    """LSC_SHRED_BACKEND, else the release layout (libexec/ next to lib/), else the checkout's out/."""
+    env = os.environ.get("LSC_SHRED_BACKEND")
+    if env:
+        return Path(env)
+    here = Path(__file__).resolve().parent
+    release = here.parent / "libexec" / "shred_receipt_backend"
+    return release if release.is_file() else here.parent / "out" / "shred_receipt_backend"
+
+
+BACKEND = _backend_path()
 RECORD = struct.Struct("<9Q32s")
 REASONS = {
     1: "short_input",

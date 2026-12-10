@@ -39,6 +39,26 @@ signed Merkle root, and a list of checks it did not perform. The sample
 uses an Agave-generated fixture; it is not a mainnet capture. The receipt
 does not establish leader-schedule authenticity, finality, or replay.
 
+To check a whole capture next to an Agave node, use the batch verifier. It
+takes raw shred files, a directory of them, or a `tcpdump -w` pcap, plus a
+leader schedule you trust (`solana leader-schedule --output json` or an RPC
+result). It returns one JSON receipt with, per slot and FEC set, the signed
+Merkle root, the leader-signature result and any second signed root, every
+rejected input with its reason, and the checks it did not perform, including
+retransmitter signatures. It needs no wallet, keys or network access.
+
+```sh
+python3 scripts/lean_shred_verify.py --self-test
+python3 scripts/lean_shred_verify.py --leader-schedule schedule.json \
+  --port 8002 --pretty capture.pcap
+```
+
+`bash scripts/release_shred_verifier.sh 0.1.0` builds a pinned Linux x86-64
+tarball that needs only Python 3.8+. Inputs, receipt fields, exit codes and
+limits are in [docs/SHRED-VERIFIER.md](docs/SHRED-VERIFIER.md). It has been
+tested on Agave-generated fixtures and synthesized captures, not on mainnet
+shreds.
+
 For a separate replay evidence check, see the [bank-hash transcript
 comparison](docs/REPLAY-PARITY.md). It compares externally pinned artifacts
 and does not execute a ledger.
