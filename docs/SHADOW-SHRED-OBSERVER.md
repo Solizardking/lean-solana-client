@@ -24,6 +24,15 @@ captured, authorized feed can be replayed offline with `--replay packets.hex
 hex, without any header, label, or JSON, per line. Replaying old bytes is not
 live evidence. Never distribute a feed capture without the source's permission.
 
+## Verified rehearsal
+
+The real receipt CLI and Lean backend from PR #29 verified all 64 Agave
+fixtures in this observer, plus one fixture delivered through a regular replay
+file and one delivered through a real loopback UDP socket (reference-slot delta
+0). A separate idle UDP window returned `no_packets` and exited nonzero. Five
+observer unit tests also passed. None of these checks used a production relay or
+a live mainnet packet.
+
 ## Wire a shadow feed
 
 1. Select the cluster and arrange an authorized raw shred relay. A standard
@@ -31,7 +40,10 @@ live evidence. Never distribute a feed capture without the source's permission.
    Run the relay in the same host/network namespace as the observer. Forward
    only UDP payload bytes to the observer's unprivileged loopback port.
    This script never opens a public listening socket; do not expose the relay's
-   local port or run the observer with validator key material.
+   local port or run the observer with validator key material. An existing
+   authorized operator mirror is sufficient. If procuring a raw feed, check
+   [DoubleZero Edge's current access requirements](https://docs.malbeclabs.com/solana/edge/subscribe/).
+   Do not build a new integration on [the sunset Jito ShredStream service](https://docs.jito.wtf/lowlatencytxnfeed/).
 2. Independently obtain the expected shred version and leader identities for
    the slot window from trusted cluster metadata. Store the input outside the
    repo in a trusted, atomically refreshed regular file. Never derive the
