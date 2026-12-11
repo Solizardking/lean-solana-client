@@ -1,0 +1,65 @@
+{
+  "target": "LaunchWitness.lean",
+  "toolchain": "stable",
+  "lean_version": "Lean 4.36.0",
+  "verified": true,
+  "verdict": "formally verified under documented assumptions",
+  "build_ok": true,
+  "errors": [],
+  "source_holes": 0,
+  "sorry_warnings": 0,
+  "theorems": 4,
+  "axioms": {
+    "propext": 2,
+    "Classical.choice": 1,
+    "Quot.sound": 1
+  },
+  "native": [],
+  "user_axioms": [],
+  "with_sorry": [],
+  "statements_checked": 0,
+  "statements_changed": [],
+  "statements_missing": [],
+  "statements_added": [],
+  "statements_added_theorems": [],
+  "statements_added_aux": 0,
+  "assumptions": [
+    "the Lean 4 kernel and toolchain stable (Lean 4.36.0) are sound",
+    "only the axioms listed are assumed: Classical.choice, Quot.sound, propext",
+    "the theorem statements say what you intend (the proof is checked; the spec is not)"
+  ],
+  "reasons": [],
+  "table": [
+    {
+      "name": "LaunchWitness.check_sound",
+      "axioms": [
+        "propext",
+        "Classical.choice",
+        "Quot.sound"
+      ],
+      "hash": "2681421497",
+      "type": "\u2200 (w : LaunchWitness.Witness), LaunchWitness.check w = true \u2192 LaunchWitness.Rules w"
+    },
+    {
+      "name": "LaunchWitness.Witness.mk.sizeOf_spec",
+      "axioms": [],
+      "hash": "86705253",
+      "type": "\u2200\n  (program globalAccount curve creator mint custody authority system tokenProgram custodyMint custodyOwner\n    custodyProgram : String)\n  (signerKeys writableKeys : List String),\n  sizeOf\n      { program := program, globalAccount := globalAccount, curve := curve, creator := creator, mint := mint,\n"
+    },
+    {
+      "name": "LaunchWitness.Witness.mk.inj",
+      "axioms": [],
+      "hash": "1831182097",
+      "type": "\u2200\n  {program globalAccount curve creator mint custody authority system tokenProgram custodyMint custodyOwner\n    custodyProgram : String}\n  {signerKeys writableKeys : List String}\n  {program_1 globalAccount_1 curve_1 creator_1 mint_1 custody_1 authority_1 system_1 tokenProgram_1 custodyMint_1\n    cu"
+    },
+    {
+      "name": "LaunchWitness.Witness.mk.injEq",
+      "axioms": [
+        "propext"
+      ],
+      "hash": "2864778990",
+      "type": "\u2200\n  (program globalAccount curve creator mint custody authority system tokenProgram custodyMint custodyOwner\n    custodyProgram : String)\n  (signerKeys writableKeys : List String)\n  (program_1 globalAccount_1 curve_1 creator_1 mint_1 custody_1 authority_1 system_1 tokenProgram_1 custodyMint_1\n    cu"
+    }
+  ],
+  "seconds": 15.7
+}

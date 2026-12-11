@@ -1,0 +1,35 @@
+{
+  "slot": 480069544,
+  "instructionIndex": 8,
+  "transactionSha256": "9a31a80286d0ec19d2fbf3b071bba075911213c591f0dbf30db9790742a327ef",
+  "signature": "4ECJAwAZue16qNH2mTmu4pA5m91QBosgkcxHtTxEZr6oD4qVwVMPxmPUKVnWDGQNvXWj4jjtAck4LoNVA6piE9Yp",
+  "program": "Ce7VhHqg6URfPTLqQHafQuZ2GVjE7mbys2Tq2H8kHvxn",
+  "globalAccount": "8qZ3ESEj6cKEfRqm83sK9FKL6ErHWpSAqa1m47JcckHC",
+  "curve": "DkWzqwDR3a8Q9W9t1jhBPTBLa84tcG4XxvTZXnmVWeXS",
+  "creator": "EVDV9jkJx3E7U2vfsZkKdYjKv7TFBZGUv7ekZQdjnJCe",
+  "mint": "6pkKDRS4qCpjoiJS2FcZuaRATCZmrEWibSDKjNPbL5yB",
+  "custody": "EkATUZWWyDxU466e2eUJ6nsz6idd8fYNtD6xpFdomHx2",
+  "authority": "Cw58GJ5ASRqDxQJvfJoA2qeA3KjqNPciytGEAEt7zKs6",
+  "system": "11111111111111111111111111111111",
+  "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "custodyMint": "6pkKDRS4qCpjoiJS2FcZuaRATCZmrEWibSDKjNPbL5yB",
+  "custodyOwner": "Cw58GJ5ASRqDxQJvfJoA2qeA3KjqNPciytGEAEt7zKs6",
+  "custodyProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "bump": 254,
+  "accountsDistinct": true,
+  "signerKeys": [
+    "EVDV9jkJx3E7U2vfsZkKdYjKv7TFBZGUv7ekZQdjnJCe",
+    "6pkKDRS4qCpjoiJS2FcZuaRATCZmrEWibSDKjNPbL5yB",
+    "EkATUZWWyDxU466e2eUJ6nsz6idd8fYNtD6xpFdomHx2",
+    "DkWzqwDR3a8Q9W9t1jhBPTBLa84tcG4XxvTZXnmVWeXS"
+  ],
+  "writableKeys": [
+    "EVDV9jkJx3E7U2vfsZkKdYjKv7TFBZGUv7ekZQdjnJCe",
+    "6pkKDRS4qCpjoiJS2FcZuaRATCZmrEWibSDKjNPbL5yB",
+    "EkATUZWWyDxU466e2eUJ6nsz6idd8fYNtD6xpFdomHx2",
+    "DkWzqwDR3a8Q9W9t1jhBPTBLa84tcG4XxvTZXnmVWeXS",
+    "7LE8gCcV2As75b1mbeJg2uvd958kNavu2ZVSF9ok4NuA",
+    "Cw58GJ5ASRqDxQJvfJoA2qeA3KjqNPciytGEAEt7zKs6"
+  ],
+  "leanVanity": false
+}
