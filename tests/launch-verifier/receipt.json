@@ -1,0 +1,23 @@
+{
+  "signature": "4ECJAwAZue16qNH2mTmu4pA5m91QBosgkcxHtTxEZr6oD4qVwVMPxmPUKVnWDGQNvXWj4jjtAck4LoNVA6piE9Yp",
+  "slot": 480069544,
+  "instructionIndex": 8,
+  "mint": "6pkKDRS4qCpjoiJS2FcZuaRATCZmrEWibSDKjNPbL5yB",
+  "transactionSha256": "9a31a80286d0ec19d2fbf3b071bba075911213c591f0dbf30db9790742a327ef",
+  "leanVanity": false,
+  "schema": "clawd.curve-v2.launch-fixture.v1",
+  "tokenProgram": "TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA",
+  "theorem": "LaunchWitness.check_sound",
+  "checkerSha256": "84becfb3d05e48a0d9c9fd22101a9cc018143bddf6623018634a07e7d6f83d5a",
+  "normalizedWitnessSha256": "a97a374f8a24cf76ddceb810622c1ea1d852ca2cb3a5dda0289bccafceb701e0",
+  "cases": {
+    "positive": "accepted",
+    "wrong mint": "rejected",
+    "missing creator signature": "rejected",
+    "wrong custody": "rejected",
+    "wrong token program": "rejected",
+    "wrong Global": "rejected",
+    "aliased accounts": "rejected"
+  },
+  "scope": "normalized witness rules; RPC finality/execution and Python decoding/PDA derivation are trusted inputs"
+}
