@@ -149,6 +149,20 @@ Devnet only, paid by the existing funded key. Program [`Agy1j3o23rcW8JDcDt2ZJWXK
 ![p-agent registry](visuals/p-agent-registry.png)
 *Register leaves the token slot empty. A second bind is rejected, and the p-token agent never sends it.*
 
+#### Deploy to devnet with no SOL (0tx.io/draft)
+
+`build.rs` reads `P_AGENT_REGISTRY_ID` (base58) and writes the program's `ID`, so the same source builds for any address. With it unset the ELF is byte-identical to the build before `build.rs` existed (sha256 `adb8e9c7…3b5c`, sBPF v3, Pinocchio 0.9.3, platform-tools v1.57), and `tests/registry.rs` pins the default ID.
+
+[0tx.io/draft](https://0tx.io/draft) leases a devnet program ID and pays the rent from a pooled lease, so a deploy needs no SOL, key, or API key. `scripts/draft_deploy.py` drives it with the standard library only:
+
+```bash
+python3 scripts/draft_deploy.py info      # live terms and pool state, read-only
+python3 scripts/draft_deploy.py deploy    # reserve, build with that ID, upload, poll
+python3 scripts/draft_deploy.py close <lease_id>
+```
+
+`deploy` reserves a real lease on a third-party service and uploads the `.so`, so it only runs when you call it. The lease secret goes to `.draft-lease.json` (mode 0600, git-ignored) and is never printed. The script refuses to upload anything that is not sBPF v3+, because devnet rejects v0 to v2. Leases last 7 days. 0tx holds the upgrade authority for the lease and reclaims the rent when it ends, so the program ID is not permanent and is not the existing `Agy1j3o2…` deployment.
+
 ### Post-quantum agents (Winternitz)
 
 `Metaplex/Winternitz.lean` states the parameter set next to the spec. Width w = 16, so each digit is a nibble and each chain is 15 hashes long (`pk = H^15(sk)`). A message is three nibbles (a tag and two payload nibbles) plus a two-nibble checksum `Σ (15 − dᵢ)`, five chains in total. `H` is a 32-bit mixer the kernel can evaluate. It is not SHA-256, not Keccak, not RFC 8391's w = 16 / 67-chain construction, and not the Solana-vault w = 256 / 34-chain construction.
