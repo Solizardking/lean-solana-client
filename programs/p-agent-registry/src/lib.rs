@@ -10,9 +10,10 @@
 //! Instruction 1 binds a mint once. A second bind returns custom error 1.
 //! The p-token agent path never sends instruction 1.
 //!
-//! `ID` is this deployment's program address on devnet
+//! `ID` defaults to this deployment's program address on devnet
 //! (`Agy1j3o23rcW8JDcDt2ZJWXKSGLziukwK4Ch33eJ1iy7`). The secret key is not
-//! in the repository.
+//! in the repository. `build.rs` reads `P_AGENT_REGISTRY_ID` (base58) to build
+//! the same program for another address, such as a 0tx.io/draft lease.
 
 #![cfg_attr(target_os = "solana", no_std)]
 
@@ -30,10 +31,7 @@ pinocchio::default_allocator!();
 #[cfg(target_os = "solana")]
 pinocchio::nostd_panic_handler!();
 
-pub const ID: Pubkey = [
-    143, 246, 42, 220, 112, 135, 194, 100, 54, 128, 225, 69, 83, 59, 121, 226, 39, 246, 91, 169,
-    79, 164, 111, 208, 47, 49, 166, 149, 188, 29, 233, 42,
-];
+include!(concat!(env!("OUT_DIR"), "/program_id.rs"));
 
 pub const ACCOUNT_LEN: usize = 66;
 pub const DISC_EMPTY: u8 = 0;

@@ -24,3 +24,6 @@ tests/shred/expected.lean
 # Lean MCP build artifacts
 mcp/.build-ctx/
 mcp/.sos-checkout/
+
+# 0tx.io/draft lease secret written by scripts/draft_deploy.py
+.draft-lease.json

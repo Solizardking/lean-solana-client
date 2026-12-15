@@ -225,3 +225,21 @@ fn shared_vectors_register_empty_token_and_reject_second_bind() {
     println!("token field empty");
     println!("second bind rejected");
 }
+
+/// Bytes of the devnet deployment `Agy1j3o23rcW8JDcDt2ZJWXKSGLziukwK4Ch33eJ1iy7`,
+/// as `src/lib.rs` held them before `build.rs` took over. A default build must
+/// still produce them; a build with `P_AGENT_REGISTRY_ID` set must match it.
+#[test]
+fn build_rs_program_id_matches_base58() {
+    const DEVNET_ID: [u8; 32] = [
+        143, 246, 42, 220, 112, 135, 194, 100, 54, 128, 225, 69, 83, 59, 121, 226, 39, 246, 91,
+        169, 79, 164, 111, 208, 47, 49, 166, 149, 188, 29, 233, 42,
+    ];
+    match option_env!("P_AGENT_REGISTRY_ID") {
+        None => {
+            assert_eq!(ID, DEVNET_ID);
+            assert_eq!(p_agent_registry::ID_BASE58, "Agy1j3o23rcW8JDcDt2ZJWXKSGLziukwK4Ch33eJ1iy7");
+        }
+        Some(id) => assert_eq!(p_agent_registry::ID_BASE58, id.trim()),
+    }
+}
