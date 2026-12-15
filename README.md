@@ -21,6 +21,10 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 
 The [Lean Directory report](https://lean.directory/v1/tools/clawd-lean-solana-client) records an independent kernel check of eight compiler modules and 32 theorems at `4c7dda0`. Its scope excludes the PoC and Metaplex modules and does not cover the whole client.
 
+## Reusable GitHub Action (release candidate)
+
+[CLAWD Lean Solana Verify](docs/GITHUB-ACTION.md) packages standalone Lean kernel checks and optional offline native unsigned message fixtures for CI. Release and Marketplace publication are pending review.
+
 ## Verify a Solana shred locally
 
 On Linux x86-64 with the pinned Lean toolchain and Python 3:

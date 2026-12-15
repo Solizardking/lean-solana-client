@@ -1,0 +1,47 @@
+name: CLAWD action smoke
+on:
+  pull_request:
+  push:
+    branches: [master]
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - id: good
+        uses: ./
+        with:
+          proof-files: proofs/UnsignedMessage.lean
+          native-fixtures: 'true'
+      - name: Check outputs
+        env:
+          COUNT: ${{ steps.good.outputs.proof-count }}
+          FIXTURE: ${{ steps.good.outputs.native-fixture-path }}
+          TOOLCHAIN: ${{ steps.good.outputs.toolchain }}
+        run: |
+          test "$COUNT" = 1
+          test "$TOOLCHAIN" = leanprover/lean4:v4.36.0
+          test "$(wc -c < "$FIXTURE")" = 600
+      - id: badpath
+        continue-on-error: true
+        uses: ./
+        with:
+          proof-files: ../missing.lean
+      - env:
+          OUTCOME: ${{ steps.badpath.outcome }}
+        run: test "$OUTCOME" = failure
+      - run: printf 'theorem admitted : False := by sorry\n' > rejected-fixture.lean
+      - id: badproof
+        continue-on-error: true
+        uses: ./
+        with:
+          proof-files: rejected-fixture.lean
+      - env:
+          OUTCOME: ${{ steps.badproof.outcome }}
+        run: test "$OUTCOME" = failure
