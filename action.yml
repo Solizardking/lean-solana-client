@@ -1,0 +1,33 @@
+name: CLAWD Lean Solana Verify
+description: Check Lean proofs and optionally build native unsigned Solana message fixtures.
+author: Solizardking
+branding:
+  icon: shield
+  color: purple
+inputs:
+  proof-files:
+    description: Newline-separated workspace-relative standalone Lean source paths.
+    required: true
+  native-fixtures:
+    description: Run the experimental lsc unsigned message fixtures.
+    required: false
+    default: 'false'
+outputs:
+  proof-count:
+    description: Number of source files checked, not number of theorems.
+    value: ${{ steps.check.outputs.proof-count }}
+  toolchain:
+    description: Lean toolchain used.
+    value: ${{ steps.check.outputs.toolchain }}
+  native-fixture-path:
+    description: Absolute path to unsigned synthetic fixture bytes, if requested.
+    value: ${{ steps.check.outputs.native-fixture-path }}
+runs:
+  using: composite
+  steps:
+    - id: check
+      shell: bash
+      env:
+        CLAWD_PROOF_FILES: ${{ inputs.proof-files }}
+        CLAWD_NATIVE_FIXTURES: ${{ inputs.native-fixtures }}
+      run: bash "$GITHUB_ACTION_PATH/scripts/action_verify.sh"
