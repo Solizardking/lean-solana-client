@@ -36,7 +36,9 @@ jobs:
       - env:
           OUTCOME: ${{ steps.badpath.outcome }}
         run: test "$OUTCOME" = failure
-      - run: printf 'theorem admitted : False := by sorry\n' > rejected-fixture.lean
+      - name: Create intentionally admitted proof
+        run: |
+          printf 'theorem admitted : False := by sorry\n' > rejected-fixture.lean
       - id: badproof
         continue-on-error: true
         uses: ./
