@@ -21,9 +21,28 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 
 The [Lean Directory report](https://lean.directory/v1/tools/clawd-lean-solana-client) records an independent kernel check of eight compiler modules and 32 theorems at `4c7dda0`. Its scope excludes the PoC and Metaplex modules and does not cover the whole client.
 
-## Reusable GitHub Action (release candidate)
+## GitHub Action: CLAWD Lean Solana Verify
 
-[CLAWD Lean Solana Verify](docs/GITHUB-ACTION.md) packages standalone Lean kernel checks and optional offline native unsigned message fixtures for CI. Release and Marketplace publication are pending review.
+[CLAWD Lean Solana Verify](docs/GITHUB-ACTION.md) checks standalone Lean kernel proofs in CI and can optionally build offline native unsigned message fixtures. It runs on Linux x86-64 and needs no secrets.
+
+```yaml
+- uses: actions/checkout@v4
+- uses: Solizardking/lean-solana-client@v1
+  with:
+    proof-files: proofs/UnsignedMessage.lean
+    native-fixtures: 'false'
+```
+
+| Input | Required | Default | Description |
+|---|---|---|---|
+| `proof-files` | yes | — | Newline-separated workspace-relative standalone `.lean` paths. |
+| `native-fixtures` | no | `'false'` | Also build and oracle-check the experimental `lsc` unsigned message fixtures. |
+
+| Output | Description |
+|---|---|
+| `proof-count` | Number of source files checked. |
+| `toolchain` | Lean toolchain used. |
+| `native-fixture-path` | Path to the 600-byte synthetic fixture, if requested. |
 
 ## Verify a Solana shred locally
 
