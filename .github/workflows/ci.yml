@@ -64,6 +64,9 @@ jobs:
       - name: Shred parser + Merkle verifier vectors (P3)
         run: ./tests/run_shred.sh
 
+      - name: Slot replay front end, shreds to PoH (P4 slice 1)
+        run: ./tests/run_poh.sh
+
       - name: Shred receipt + batch verifier CLI (P3, offline fixtures)
         run: |
           set -e
