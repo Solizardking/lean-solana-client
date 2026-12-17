@@ -76,10 +76,36 @@ shards, corrupt input, and incorrect pins. The fixture contains synthetic
 bytes, not serialized Solana entries. This is not a Lean proof, multi-batch
 slot reassembly, a mainnet capture, ledger replay, or a voting path.
 
+## Offline recovery in Lean
+
+`prog/shred/fec.lean` is the Lean port of the bounded offline reference
+above (PHASE3-SHREDS "Next slices" 1, bounded case): Reed–Solomon recovery
+over GF(2^8, 0x11D) for one 32:32 FEC set, with the same systematic
+Vandermonde generator as `scripts/shred_replay_fixture.py`
+(V[i][j] = i^j, made systematic as V · inverse(V[:32])). `ShredFec.init`
+builds the field tables and all 64 generator rows in a caller-supplied
+8 KiB workspace; `ShredFec.recover` takes already-verified shards (width
+is the caller's; 923 bytes for this fixture) tagged with their erasure
+indices, selects the first 32 distinct indices in index order, inverts
+the selected generator submatrix and rebuilds the 32 data shards. Fewer
+than 32 distinct indices, a duplicated index, an index ≥ 64 or a singular
+submatrix are refused with a 0 return, never a partial result.
+
+Tests: `tests/shred/fec.lean`, run by `tests/run_shred.sh` against the
+same pinned Agave fixture, comparing the recovered data shards
+byte-for-byte against Agave's own data shreds — 6/6: init, identity (no
+drops), few drops (data 3 and 17 replaced by their coding shards), max
+drops (all 32 data shards gone; coding shards alone recover), too-few
+(31 shards refused) and duplicate (a repeated index refused). Still
+bounded like the reference: a single 32:32 set, no entry reassembly, no
+multi-batch slots, no live capture. Comparing against Agave for the
+other supported shred layouts remains open under Next slices 1.
+
 ## Next slices
 
-1. Port the bounded offline FEC reference to Lean and compare it against
-   Agave for every supported shred layout.
+1. Compare the Lean FEC recovery against Agave for every supported shred
+   layout (the bounded 32:32 port above covers the pinned fixture's
+   layout only).
 2. A mainnet Turbine capture as a third vector source, run through
    `lean-shred-verify` against the epoch's schedule from our own node. Needs
    an authorized raw-shred feed; the Fly service exposes gossip only.
