@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Lean Solana PoCs — front ends</title>
+<title>Solana OS PoCs — front ends</title>
 <style>
   :root{
     --bg:#0b0b14; --panel:#14141f; --border:#26263a; --text:#e8e8f0;
@@ -42,8 +42,8 @@
 </head>
 <body>
 <div class="wrap">
-  <h1>Lean Solana PoCs</h1>
-  <p class="sub">Five proof-of-concept Solana applications, modeled and verified in pure Lean 4 — now with front ends.</p>
+  <h1>Solana OS PoCs</h1>
+  <p class="sub">Eight proof-of-concept Solana applications, modeled and verified in pure Lean 4 — now with front ends.</p>
   <div class="rule"></div>
 
   <div class="honesty">
@@ -90,11 +90,35 @@
       shallow pool — with exact-out inversion and slippage/deadline guards
       that visibly reject.</p>
     </a>
+    <a class="card" href="darkpool.html">
+      <h2>Dark pool <span class="tag">theorems proven</span></h2>
+      <p>Commit → match → settle: orders hidden as SHA-256 commitments,
+      price-time priority matching, and a 16-check settlement gate that only
+      settles when the reveals open the commitments. Conservation and
+      no-skip matching are proven in <code>Poc/DarkPool.lean</code> — the
+      page replays the Lean demo and lets you poke the gate.</p>
+    </a>
+    <a class="card" href="attestations.html">
+      <h2>Attestations <span class="tag">theorems proven</span></h2>
+      <p>The Solana Attestation Service (credentials, schemas, attestations)
+      rewritten for dark DeFi: commitment-only on-chain records with no
+      plaintext data field, selective disclosure of a single field, and
+      one-show nullifier presentation to a dark gate. Double-presentation
+      impossibility is proven in <code>Poc/Attestations.lean</code>.</p>
+    </a>
+    <a class="card" href="orl.html">
+      <h2>On-chain reinforcement learning <span class="tag">theorems proven</span></h2>
+      <p>Consensus Learning (predictions only, confidence-weighted gossip
+      consensus with Byzantine filtering) + the ORL loop: append-only replay
+      buffer, SHA-256 policy checkpoints, and the <code>solana_ai_inference</code>
+      validator rule — attribution = quality_score × term_reward_rate, proven
+      in <code>Poc/Orl.lean</code>.</p>
+    </a>
   </div>
 
   <footer>
     Run the real thing:
-    <code>lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap</code>,
+    <code>lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap poc-darkpool poc-attestations poc-orl</code>,
     then <code>./.lake/build/bin/poc-amm</code> and friends.
     See <code>../README.md</code> for what each PoC does and does not claim.
   </footer>

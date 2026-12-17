@@ -19,6 +19,10 @@ OUT = os.path.join(ROOT, "out")
 sys.path.insert(0, HERE)
 import edrecord  # noqa: E402
 import ogcard  # noqa: E402
+try:
+    import check as habit_check  # noqa: E402  (HABIT//CHECK — additive /check routes)
+except Exception:
+    habit_check = None
 
 ap = argparse.ArgumentParser()
 ap.add_argument("--host", default=os.environ.get("HOST", "127.0.0.1"))
@@ -696,6 +700,9 @@ class H(BaseHTTPRequestHandler):
                     SUBQ.pop(sid, None)
                 publish_driver()
             return
+        if habit_check is not None and self.path.startswith("/check"):
+            if habit_check.handle_get(self):
+                return
         pf = poc_file(self.path)
         if pf:
             with open(pf, "rb") as f:
@@ -736,6 +743,9 @@ class H(BaseHTTPRequestHandler):
                 FOCUS[body["lane"]] = None
             publish(dict(type="focus", focus=FOCUS))
             return self._send(200, json.dumps(FOCUS))
+        if habit_check is not None and self.path.startswith("/check"):
+            if habit_check.handle_post(self):
+                return
         self._send(404, "{}")
 
 def main():

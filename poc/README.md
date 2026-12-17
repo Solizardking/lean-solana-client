@@ -1,6 +1,6 @@
-# PoC apps — five Solana proof-of-concepts in pure Lean
+# PoC apps — six Solana proof-of-concepts in pure Lean
 
-Branch `poc-apps`. Five small applications written in standard Lean 4
+Branch `poc-apps`. Six small applications written in standard Lean 4
 against this repo's own stack and conventions (PASS/FAIL check lines,
 honest numbers, limitations stated up front). The Python PoCs that used
 to live in `~/workspace/poc-apps/` were the behavior spec for two of
@@ -11,17 +11,18 @@ Build and run:
 ```bash
 export PATH="$HOME/.elan/bin:$PATH"
 lake build            # also still builds lsc itself — nothing else broke
-lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap
+lake build poc-perps poc-x402 poc-airdrop poc-amm poc-swap poc-darkpool poc-orl
 ./.lake/build/bin/poc-perps demo
 ./.lake/build/bin/poc-x402 demo
 ./.lake/build/bin/poc-airdrop test
 ./.lake/build/bin/poc-amm
 ./.lake/build/bin/poc-swap
+./.lake/build/bin/poc-darkpool
 ```
 
-Verified 2026-11-29 on this machine: full `lake build` green, all five
-binaries exit 0, check counts **14/14, 14/14, 14/14, 14/14, 9/9**, and
-zero `sorry` anywhere under `Poc/`.
+Verified 2026-11-29 on this machine: full `lake build` green, all six
+binaries exit 0, check counts **14/14, 14/14, 14/14, 14/14, 9/9,
+22/22** (dark pool last), and zero `sorry` anywhere under `Poc/`.
 
 ## 1. Perps paper desk — `Poc/Perps.lean`
 
@@ -144,10 +145,112 @@ Quotes and guards only, built on `Poc.Amm`'s fixed API. Three tokens
   and signed/submitted by the usual gated path — none of that happens
   here. Pool snapshots are static; no MEV/sandwich modeling.
 
+## 6. Dark pool — `Poc/DarkPool.lean`
+
+A model of the Dark Pool design in
+`github.com/Solizardking/Dark-Pool-main` (added on branch
+`poc-darkpool`): orders are committed as hashes so the ledger never
+sees trade details, matching happens off-chain with price-time
+priority, and settlement is gated by a check that the reveals open
+the commitments. The design's TEE component (clawd-tee) is the
+matcher environment boundary; here it is modeled only as state
+separation — commitments and reveals live in different state
+components — and no attestation is claimed.
+
+- Commitments are `sha256(fixed-width field encoding ‖ salt)`, using
+  this repo's own portable SHA-256 (from `Poc/Airdrop.lean`) standing
+  in for the design's Poseidon — a labeled substitution. The encoding
+  is fixed-width and **proved injective** (`preimage_inj`): a reveal
+  that opens a commitment fixes id, user, side, both amounts, and
+  expiry. That distinct terms hash distinctly then rests on SHA-256
+  collision resistance — an assumption, stated not proved.
+- Matching follows the design's Warlock engine: price-time priority
+  (one cross-multiplied rate key for both sides, ties by arrival
+  sequence), partial fills, execution at the maker's rate (the
+  engine averages the two limit prices; the model uses the maker
+  rate so the settlement inequalities stay exact — a labeled
+  divergence). `sortCands_perm` / `sortCands_sorted`: the candidate
+  list is the book, sorted by the priority key. `matchList_no_skip`:
+  after a pass, no still-active opposite-side order left in the book
+  crosses a still-active incoming order.
+- Settlement is a 16-check gate (`verifyFill`) playing the
+  verifier's role at model level: both reveals open both
+  commitments, sides, expiry, liveness, fill bounds against both
+  committed quantities, and both proportional slippage inequalities
+  (the design's settlement-circuit checks, as exact Nat
+  cross-products). **Proven, zero `sorry`:** `settle_conservation`
+  (no base or quote created or destroyed across a settlement,
+  escrow accounting and close-out refunds included),
+  `settle_opens`, `verifyFill_facts`, `matchList_fills_bounded`,
+  `commitOrder_conservation`, `cancelOrder_conservation`,
+  `submitOrder_conservation`; end-to-end corollaries in
+  `proofs/DarkPoolInvariants.lean`. Demo: 22/22 checks, including a
+  750-pair matching sweep and a 750-pair settlement sweep.
+- Boundary, stated plainly: **no ZK circuit is reproduced.** The
+  Lean theorems verify the matching and settlement *rules* at model
+  level; nothing here generates or verifies a Groth16 proof, runs
+  on-chain, or attests a TEE. (The original program itself gates
+  settlement on the engine authority rather than verifying pairings
+  on-chain; the model's gate checks the openings, which is stricter,
+  and is the point of the exercise.)
+- One refactor rides along: `Poc.Airdrop`'s root `main` became
+  `Poc.Airdrop.demoMain` behind a thin `Poc.AirdropExe` root (the
+  `Poc.AmmExe` pattern), so `Poc.DarkPool` can import its SHA-256.
+  `poc-airdrop` output is byte-identical before/after.
+
+## 7. On-chain reinforcement learning — `Poc/Orl.lean`
+
+The "Brave New World: Why Blockchain + AI?" essay (Zenodo DOI
+10.5281/zenodo.24205980) as a Lean model, added 2026-12-05:
+Consensus Learning, the ORL training loop, and the validator network
+of the real `solana_ai_inference` Anchor program
+(`3dLst2E3djtCSwG19mFS3REHxtZPngjyga7iYZLDL5xj`; instruction, account
+and error names taken from its IDL in solana-clawd's
+`registry-idl.json`). Build: `lake build poc-orl`, run
+`./.lake/build/bin/poc-orl` — **22/22 checks, zero `sorry`**, full
+`lake build` green (verified 2026-12-05).
+
+- **Consensus Learning.** A `Prediction` carries only an agent id, a
+  value and a confidence — no field that could carry raw data or
+  model weights, by construction. The gossip filter (`kept`) drops
+  predictions below a confidence floor or outside a deviation band
+  around an anchor; consensus is the confidence-weighted mean.
+  **Proven:** `kept_sound` (every survivor clears the floor and lies
+  in the band), `consensus_le_max` / `consensus_ge_min` (the mean
+  lies between the survivors' min and max), via
+  `weightedSum_le_of_all_le` / `weightedSum_ge_of_all_ge`.
+- **ORL loop.** `Transition` (state, action, reward, nextState) and
+  an append-only replay buffer. **Proven:** append membership and
+  length monotonicity, and `totalReward_append_single` (the buffer's
+  reward total after an append is exactly the old total plus the new
+  step's reward). A policy `Checkpoint` is committed as SHA-256 of a
+  fixed-width encoding (reusing `Poc.Airdrop`'s SHA-256);
+  `verifyCheckpoint_self` proves a checkpoint opens its own
+  commitment.
+- **Validator network.** `becomeValidator` / `submitData` /
+  `rateData` model `become_validator` / `submit_data` / `rate_data`
+  over `ValidatorAccount` / `DataSubmission` records with the
+  program's field names (camelCased) and its gates as `none` returns:
+  stake below the minimum (`InsufficientStake` 6004), score above
+  100 (`InvalidQualityScore` 6000), and re-rating a validated
+  submission. **Proven:** `rateData_attribution` — attribution is
+  exactly `quality_score * term_reward_rate`, stored in
+  `term_reward`, marked validated, `data_hash` unchanged;
+  `totalAttribution_append_single` (ledger total = exact sum of
+  attributions); `shareOf_le_pool` (a proportional share never
+  exceeds the pool).
+- Boundary, stated plainly: **no on-chain run, no training, no
+  network.** Predictions-only privacy is by construction in the
+  model and proves nothing about a real deployment's channels; the
+  gossip anchor is a parameter, not a proved-honest party; distinct
+  checkpoints having distinct commitments is SHA-256 collision
+  resistance — **assumed**, as in the dark pool. `DataType` is a
+  `Nat` code here, timestamps are caller-supplied `Nat` slots.
+
 ## Front ends — `poc/web/`
 
 Each PoC has a small static front end in [`web/`](web/): one self-contained
-HTML page per app plus an [`index.html`](web/index.html) linking all five.
+HTML page per app plus an [`index.html`](web/index.html) linking all six.
 No build step, no frameworks, no CDN — open `poc/web/index.html` in any
 browser (double-click / `file://` works), or serve the folder with any
 static server, e.g. `python3 -m http.server -d poc/web`.
@@ -185,6 +288,19 @@ static server, e.g. `python3 -m http.server -d poc/web`.
   (two-hop 828 beats direct 499 against the shallow pool; the deep pool
   flips the pick), exact-out inversion (500 C needs 561 A), and the
   slippage/deadline/zero-amount guards with their rejection strings.
+- `darkpool.html` — commit → match → settle replay of the Lean demo
+  with the model's real semantics in JS (SHA-256 commitments via
+  SubtleCrypto, maker-rate fills, the 16-check settlement gate):
+  the same five orders, the same fills (100/5000, 40/2000, 10/520),
+  refunds, and totals, plus the dust-pair rejection cases and the
+  proved-invariant list with its proved/assumption/not-modeled
+  labels.
+- `orl.html` — the consensus round from the Lean demo (five
+  predictions, two Byzantine) with live anchor/band/confidence-floor
+  controls, the `rate_data` attribution calculator with the >100
+  rejection, and the proved-theorem list. Its JS core was checked in
+  node against the Lean vectors: 8/8 (kept set, weighted sum 24200,
+  consensus 100, attribution 240, share 300).
 
 Honesty, same as the Lean side: these pages are interactive front ends
 for the Lean models. The Lean binaries remain the source of truth; each
@@ -194,7 +310,8 @@ anything; only `perps.html` talks to a network at all, and only for
 read-only public market data (see its bullet above). The JS cores were checked in node against the Lean
 test vectors — perps 25/25, x402 payload/header byte-exact, airdrop
 23/23 (root + both proof vectors), AMM 44/44 (full demo sequence), swap
-15/15 — all matching.
+15/15, dark pool 17/17 (commitment hash + full demo + all five gate
+rejections) — all matching.
 
 ## What's next, if these grow up
 
@@ -204,3 +321,6 @@ test vectors — perps 25/25, x402 payload/header byte-exact, airdrop
 - Airdrop: a Light RPC client is the whole missing piece — big.
 - AMM/Swaps: multi-pool routing and an unsigned-tx builder against
   `prog/solana/tx.lean`.
+- Dark pool: a Poseidon implementation (to retire the SHA-256
+  substitution), and an Aristotle trial on the packaged hardest
+  theorems (`aristotle/darkpool/`).

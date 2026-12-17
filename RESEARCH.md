@@ -1,4 +1,4 @@
-# Lean Solana client: feasibility brief
+# Solana OS: feasibility brief
 
 *Feasibility research from Nov 26, 2026, written before any code existed. Several assumptions here (a C/asm stub layer, `lean -c` + gcc) were later dropped in favour of a pure-Lean own emitter with compiler intrinsics; see the README's design rules.*
 

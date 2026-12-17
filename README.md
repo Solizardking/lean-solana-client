@@ -1,4 +1,4 @@
-# lean-solana-client
+# Solana OS
 
 **A Solana client in pure Lean 4, compiled by its own dependency-free Lean ⇒ x86-64 compiler (`lsc`), with raw futex IPC and runtime-dispatched SIMD crypto (SHA-NI, AVX-512-IFMA, VAES — probed by CPUID, scalar fallbacks kept).**
 
