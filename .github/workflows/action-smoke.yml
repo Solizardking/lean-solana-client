@@ -47,3 +47,9 @@ jobs:
       - env:
           OUTCOME: ${{ steps.badproof.outcome }}
         run: test "$OUTCOME" = failure
+      - name: Remote prover smoke (only when LEAN_PROVER_KEY is configured)
+        if: ${{ github.event_name != 'pull_request' }}
+        uses: ./
+        with:
+          proof-files: proofs/UnsignedMessage.lean
+          prover-api-key: ${{ secrets.LEAN_PROVER_KEY }}
