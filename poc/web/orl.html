@@ -1,0 +1,159 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>On-Chain Reinforcement Learning PoC — Solana OS</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin:0; background:#0b0b14; color:#e8e8f0; font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; }
+  .wrap { max-width:960px; margin:0 auto; padding:24px 16px 48px; }
+  nav a { color:#14F195; text-decoration:none; font-size:14px; }
+  h1 { font-size:28px; margin:16px 0 4px; }
+  h1 .grad { background:linear-gradient(90deg,#9945FF,#14F195); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  h2 { font-size:17px; margin:0 0 12px; }
+  .sub { color:#9a9ab0; margin:0 0 20px; }
+  .panel { background:#14141f; border:1px solid #26263a; border-radius:10px; padding:18px; margin-bottom:16px; }
+  .banner { border-color:#9945FF; }
+  .banner strong { color:#14F195; }
+  .banner p { margin:0; line-height:1.55; }
+  .num { font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
+  label { display:block; font-size:13px; color:#9a9ab0; margin-bottom:6px; }
+  input[type=number] { width:100%; background:#0b0b14; border:1px solid #26263a; border-radius:8px; color:#e8e8f0; padding:10px; font-family:ui-monospace,Menlo,Consolas,monospace; font-size:16px; }
+  .row { display:flex; gap:16px; flex-wrap:wrap; }
+  .row > * { flex:1 1 200px; }
+  button { background:#0b0b14; color:#e8e8f0; border:1px solid #26263a; border-radius:8px; padding:9px 14px; cursor:pointer; font-size:14px; }
+  button:hover { border-color:#9945FF; }
+  table { width:100%; border-collapse:collapse; font-size:14px; }
+  td, th { padding:6px 8px; border-bottom:1px solid #26263a; text-align:left; }
+  .kept { color:#14F195; font-weight:700; }
+  .dropped { color:#ff5c7a; font-weight:700; }
+  .big { font-size:30px; font-weight:700; }
+  .hint { color:#9a9ab0; font-size:13px; line-height:1.5; }
+  code { font-family:ui-monospace,Menlo,Consolas,monospace; color:#14F195; }
+  .pass { color:#14F195; } .fail { color:#ff5c7a; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><a href="index.html">← all PoCs</a></nav>
+  <h1>On-Chain Reinforcement Learning <span class="grad">PoC</span></h1>
+  <p class="sub">Consensus Learning + the ORL loop from “Brave New World: Why Blockchain + AI?” — predictions only, confidence-weighted gossip consensus, an append-only replay buffer, and the <code>solana_ai_inference</code> validator attribution rule.</p>
+
+  <div class="panel banner">
+    <p><strong>Honesty banner:</strong> This is an interactive front end for the Lean model in
+    <code>Poc/Orl.lean</code>. The Lean binary is the source of truth; the JavaScript on this page
+    mirrors the same integer math (BigInt) but is <em>not</em> verified. <strong>Model only:</strong>
+    no on-chain run, no training, nothing touches a wallet, signs anything, or talks to any network.
+    Predictions-only privacy is by construction in the model — a <code>Prediction</code> has no field
+    that could carry raw data or weights.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Consensus round — Byzantine filter + confidence-weighted mean</h2>
+    <div class="row">
+      <div><label for="anchor">Anchor prediction</label><input type="number" id="anchor" value="100"></div>
+      <div><label for="maxDev">Deviation band (±)</label><input type="number" id="maxDev" value="50"></div>
+      <div><label for="minConf">Min confidence</label><input type="number" id="minConf" value="50"></div>
+    </div>
+    <table style="margin-top:14px"><thead><tr><th>Agent</th><th>Prediction</th><th>Confidence</th><th>Filter</th></tr></thead>
+    <tbody id="predRows"></tbody></table>
+    <p class="big num" style="margin:14px 0 0">Consensus: <span id="consensusOut">–</span></p>
+    <p class="hint num" id="consensusDetail"></p>
+  </div>
+
+  <div class="panel">
+    <h2>Validator network — rate_data attribution</h2>
+    <div class="row">
+      <div><label for="score">quality_score (0–100)</label><input type="number" id="score" value="80"></div>
+      <div><label for="rate">term_reward_rate</label><input type="number" id="rate" value="3"></div>
+    </div>
+    <p class="big num" style="margin:14px 0 0">Attribution: <span id="attrOut">–</span></p>
+    <p class="hint" id="attrHint"></p>
+  </div>
+
+  <div class="panel">
+    <h2>Proven in <code>Poc/Orl.lean</code> (kernel-checked, zero <code>sorry</code>)</h2>
+    <ul class="hint" style="margin:0; padding-left:18px; line-height:1.7">
+      <li><code>kept_sound</code> — every survivor clears the confidence floor and lies within the band of the anchor.</li>
+      <li><code>consensus_le_max</code> / <code>consensus_ge_min</code> — the weighted mean lies between the survivors' min and max.</li>
+      <li><code>appendTransition_mem_mono</code> / <code>totalReward_append_single</code> — the replay buffer is append-only and its reward total is conserved exactly.</li>
+      <li><code>rateData_attribution</code> — attribution = quality_score × term_reward_rate, stored and marked validated; <code>rateData_rejects_high</code> + <code>rateData_no_double</code> — no score &gt; 100, no double attribution.</li>
+      <li><code>verifyCheckpoint_self</code> — a checkpoint opens its own SHA-256 commitment. Distinct checkpoints having distinct commitments is SHA-256 collision resistance — <em>assumed, not proven</em>.</li>
+      <li><code>totalAttribution_append_single</code> / <code>shareOf_le_pool</code> — ledger totals are exact sums; a proportional share never exceeds the pool.</li>
+    </ul>
+  </div>
+
+  <div class="panel">
+    <h2>JS core vs Lean test vectors</h2>
+    <div class="num" id="selfTests" style="font-size:13px; line-height:1.7"></div>
+  </div>
+</div>
+
+<script id="orl-core">
+// Pure core mirroring Poc/Orl.lean — BigInt everywhere, truncating division.
+const OrlCore = {
+  kept(minConf, anchor, maxDev, ps) {
+    return ps.filter(p => minConf <= p.confidence && p.value <= anchor + maxDev && anchor <= p.value + maxDev);
+  },
+  sumConf(ps) { return ps.reduce((a, p) => a + p.confidence, 0n); },
+  weightedSum(ps) { return ps.reduce((a, p) => a + p.confidence * p.value, 0n); },
+  consensus(ps) { const s = OrlCore.sumConf(ps); return s === 0n ? 0n : OrlCore.weightedSum(ps) / s; },
+  totalReward(ts) { return ts.reduce((a, t) => a + t.reward, 0n); },
+  attribution(qualityScore, termRewardRate) { return qualityScore * termRewardRate; },
+  rateDataOk(qualityScore, validated) { return qualityScore <= 100n && !validated; },
+  shareOf(pool, contribution, total) { return total === 0n ? 0n : pool * contribution / total; },
+  demoPredictions: [
+    { agent: 1n, value: 100n, confidence: 80n },
+    { agent: 2n, value: 110n, confidence: 90n },
+    { agent: 3n, value: 90n, confidence: 70n },
+    { agent: 4n, value: 10000n, confidence: 10n },
+    { agent: 5n, value: 500n, confidence: 95n },
+  ],
+};
+</script>
+<script>
+if (typeof document !== "undefined") {
+  const $ = id => document.getElementById(id);
+  function renderConsensus() {
+    const anchor = BigInt($("anchor").value || 0), maxDev = BigInt($("maxDev").value || 0), minConf = BigInt($("minConf").value || 0);
+    const ps = OrlCore.demoPredictions, kept = OrlCore.kept(minConf, anchor, maxDev, ps);
+    $("predRows").innerHTML = ps.map(p => {
+      const k = kept.includes(p);
+      return `<tr><td>${p.agent}</td><td class="num">${p.value}</td><td class="num">${p.confidence}</td><td class="${k ? "kept" : "dropped"}">${k ? "kept" : "dropped"}</td></tr>`;
+    }).join("");
+    $("consensusOut").textContent = kept.length ? OrlCore.consensus(kept).toString() : "— (no survivors)";
+    $("consensusDetail").textContent = `weighted sum ${OrlCore.weightedSum(kept)} / total confidence ${OrlCore.sumConf(kept)} over ${kept.length} kept predictions`;
+  }
+  function renderAttr() {
+    const score = BigInt($("score").value || 0), rate = BigInt($("rate").value || 0);
+    if (!OrlCore.rateDataOk(score, false)) {
+      $("attrOut").textContent = "rejected";
+      $("attrHint").textContent = "quality_score > 100 → the program's InvalidQualityScore (6000).";
+    } else {
+      $("attrOut").textContent = OrlCore.attribution(score, rate).toString() + " $CLAWD";
+      $("attrHint").textContent = "Exactly quality_score × term_reward_rate — theorem rateData_attribution in the Lean model.";
+    }
+  }
+  ["anchor", "maxDev", "minConf"].forEach(id => $(id).addEventListener("input", renderConsensus));
+  ["score", "rate"].forEach(id => $(id).addEventListener("input", renderAttr));
+  renderConsensus(); renderAttr();
+  // Self-tests: the Lean demo vectors.
+  const kept = OrlCore.kept(50n, 100n, 50n, OrlCore.demoPredictions);
+  const tests = [
+    ["kept = 3 honest predictions", kept.length === 3],
+    ["weighted sum = 24200", OrlCore.weightedSum(kept) === 24200n],
+    ["total confidence = 240", OrlCore.sumConf(kept) === 240n],
+    ["consensus = 100", OrlCore.consensus(kept) === 100n],
+    ["replay total reward 5+3 = 8", OrlCore.totalReward([{ reward: 5n }, { reward: 3n }]) === 8n],
+    ["attribution 80*3 = 240", OrlCore.attribution(80n, 3n) === 240n],
+    ["rate_data rejects 101", !OrlCore.rateDataOk(101n, false)],
+    ["share 1000 * 30/100 = 300", OrlCore.shareOf(1000n, 30n, 100n) === 300n],
+  ];
+  $("selfTests").innerHTML = tests.map(([n, ok]) =>
+    `<div class="${ok ? "pass" : "fail"}">${ok ? "PASS" : "FAIL"} ${n}</div>`).join("") +
+    `<div>SUMMARY: ${tests.filter(t => t[1]).length}/${tests.length} JS checks passed (Lean binary: 22/22)</div>`;
+}
+</script>
+</body>
+</html>

@@ -1,0 +1,404 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Solana OS Dark Pool PoC — Commit · Match · Settle</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: #0b0b14; color: #e8e8f0;
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+    line-height: 1.45;
+  }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 20px 16px 48px; }
+  nav { margin-bottom: 14px; }
+  nav a { color: #9a9ab0; text-decoration: none; font-size: 14px; }
+  nav a:hover { color: #14F195; }
+  h1 {
+    font-size: 26px; margin: 4px 0 6px;
+    background: linear-gradient(90deg,#9945FF,#14F195);
+    -webkit-background-clip: text; background-clip: text; color: transparent;
+  }
+  .sub { color: #9a9ab0; margin: 0 0 16px; font-size: 14px; }
+  .panel {
+    background: #14141f; border: 1px solid #26263a; border-radius: 10px;
+    padding: 16px 18px; margin-bottom: 16px;
+  }
+  .panel h2 { font-size: 15px; margin: 0 0 10px; color: #e8e8f0; letter-spacing: .02em; }
+  .banner {
+    border: 1px solid #9945FF; border-radius: 10px; padding: 14px 18px;
+    background: #14141f; margin-bottom: 16px; font-size: 14px;
+  }
+  .banner strong { color: #14F195; }
+  .num { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+  .stat { background: #0b0b14; border: 1px solid #26263a; border-radius: 10px; padding: 10px 12px; }
+  .stat .label { font-size: 12px; color: #9a9ab0; text-transform: uppercase; letter-spacing: .06em; }
+  .stat .value { font-size: 18px; margin-top: 2px; word-break: break-all; }
+  .ok { color: #14F195; }
+  .bad { color: #ff7a90; }
+  button {
+    background: linear-gradient(90deg,#9945FF,#14F195); color: #0b0b14; border: 0;
+    border-radius: 8px; padding: 9px 16px; font-weight: 600; cursor: pointer; font-size: 14px;
+  }
+  button.secondary { background: #14141f; color: #e8e8f0; border: 1px solid #26263a; }
+  button:hover { opacity: .9; }
+  .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: end; }
+  #log, #book, #dustlog {
+    font-family: ui-monospace, Menlo, monospace; font-size: 12.5px; color: #c9c9da;
+    background: #0b0b14; border: 1px solid #26263a; border-radius: 8px;
+    padding: 10px 12px; max-height: 260px; overflow-y: auto; white-space: pre-wrap; word-break: break-all;
+  }
+  .thm { margin: 0 0 8px; font-size: 14px; }
+  .thm .name { font-family: ui-monospace, Menlo, monospace; color: #9945FF; font-weight: 600; }
+  .thm .tag { font-size: .68rem; vertical-align: middle; border-radius: 6px; padding: 2px 7px; margin-left: 8px; font-weight: 700; }
+  .tag.proved { background: #14F195; color: #0b0b14; }
+  .tag.assump { background: #9945FF; color: #fff; }
+  .tag.notmodeled { background: #26263a; color: #9a9ab0; }
+  .thm:last-child { margin-bottom: 0; }
+  .note { color: #9a9ab0; font-size: 13px; margin-top: 8px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <nav><a href="index.html">← all PoCs</a></nav>
+  <h1>Dark Pool — commit · match · settle</h1>
+  <p class="sub">Interactive front end for the Lean model in <span class="num">Poc/DarkPool.lean</span> — a model of the Dark-Pool-main design: orders committed as hashes, off-chain matching with price-time priority, settlement gated on the reveals opening the commitments.</p>
+
+  <div class="banner">
+    <strong>Honesty banner.</strong> This page is an interactive front end for the Lean model in
+    <span class="num">Poc/DarkPool.lean</span>. The <strong>Lean binary is the source of truth</strong>: the
+    properties below are proven <em>there</em> — in Lean, checked by <span class="num">lake build</span>,
+    with no <span class="num">sorry</span>. The JavaScript on this page mirrors the same semantics but is
+    <strong>not itself verified</strong>. Labeled substitutions: the model's commitment hash is
+    <strong>SHA-256</strong> (this repo's own), standing in for the design's Poseidon; execution is at the
+    <strong>maker's rate</strong>, where the design's engine averages the two limit prices. <strong>No ZK
+    circuit is reproduced</strong> — the Lean theorems verify the matching and settlement <em>rules</em> at
+    model level; nothing here generates or verifies a Groth16 proof, attests a TEE (the design's clawd-tee
+    component is modeled only as the boundary between commitment state and reveal state), touches a wallet,
+    or talks to any network.
+  </div>
+
+  <div class="panel">
+    <h2>Invariants — status in Lean (Poc/DarkPool.lean)</h2>
+    <p class="thm"><span class="name">settle_conservation</span><span class="tag proved">PROVEN</span> — no base or quote is created or destroyed across a settlement: free balances + resting escrow are exactly conserved, close-out refunds included. Also proven for commit, cancel, fill batches, and whole submissions (<span class="num">commitOrder_conservation</span>, <span class="num">cancelOrder_conservation</span>, <span class="num">applyFills_conservation</span>, <span class="num">submitOrder_conservation</span>).</p>
+    <p class="thm"><span class="name">settle_opens</span><span class="tag proved">PROVEN</span> — a settlement can only happen when both stored reveals hash to exactly the stored commitment hashes. A reveal that does not open its commitment can never settle.</p>
+    <p class="thm"><span class="name">verifyFill_facts</span> · <span class="name">matchList_fills_bounded</span><span class="tag proved">PROVEN</span> — a settled or proposed fill never exceeds either side's committed quantity, is positive, and satisfies both proportional slippage inequalities.</p>
+    <p class="thm"><span class="name">matchList_no_skip</span> · <span class="name">sortCands_sorted</span><span class="tag proved">PROVEN</span> — price-time priority: candidates are the book sorted by the priority key (limit rate, ties by arrival), and after a matching pass no still-active crossing pair is left unmatched.</p>
+    <p class="thm"><span class="name">preimage_inj</span><span class="tag proved">PROVEN</span> — the commitment encoding is injective: a reveal opening a commitment fixes id, user, side, both amounts, and expiry.</p>
+    <p class="thm">Distinct terms ⇒ distinct hashes<span class="tag assump">ASSUMPTION</span> — follows from <span class="num">preimage_inj</span> plus SHA-256 collision resistance, which is assumed, not proven (the same assumption the production design makes about Poseidon).</p>
+    <p class="thm">Groth16 proof generation/verification · TEE attestation · on-chain program<span class="tag notmodeled">NOT MODELED</span> — the Lean theorems play the verifier's role at model level; the original program gates settlement on its engine authority. The model's gate checks the openings directly.</p>
+  </div>
+
+  <div class="panel">
+    <h2>Lean demo replay</h2>
+    <div class="row">
+      <div style="flex:0 0 auto"><button id="btn-replay">▶ Replay the Lean demo</button></div>
+      <div style="flex:0 0 auto"><button class="secondary" id="btn-reset">Reset</button></div>
+    </div>
+    <p class="note">The binary's scenario, state for state: A/B/C rest sells (100 @ min 5000, 50 @ min 2600, 40 @ min 2000); D's buy (6000 quote, min 100 base) fills o1 in full; E's buy (3000 quote, min 50 base) fills o3 (better rate) then o2 partially; B cancels the rest. Totals must read 190 base / 9000 quote at every step — conservation, visibly.</p>
+    <div class="grid" style="margin:12px 0">
+      <div class="stat"><div class="label">Total base (free + escrow)</div><div class="value num" id="st-tbase">—</div></div>
+      <div class="stat"><div class="label">Total quote (free + escrow)</div><div class="value num" id="st-tquote">—</div></div>
+      <div class="stat"><div class="label">Receipts</div><div class="value num" id="st-rcpt">—</div></div>
+    </div>
+    <h2>Book &amp; free balances</h2>
+    <div id="book">not started — replay the demo.</div>
+    <h2 style="margin-top:14px">Replay log</h2>
+    <div id="log">…</div>
+  </div>
+
+  <div class="panel">
+    <h2>Settlement gate playground — the dust pair</h2>
+    <p class="note" style="margin-top:0">A fresh pair whose buyer-side slippage bound is genuinely tight: sell 3 base / min 10 quote vs buy 34 quote / min 10 base. Each button runs the model's 16-check settlement gate (<span class="num">verifyFill</span>) on a fresh copy. In Lean the gate is a Bool; naming the failed check is a UI aid of this page.</p>
+    <div class="row">
+      <div style="flex:0 0 auto"><button class="secondary" data-dust="badprop">fill (1, 4) — breaks buyer slippage</button></div>
+      <div style="flex:0 0 auto"><button class="secondary" data-dust="good">fill (3, 10) — the exact cross</button></div>
+      <div style="flex:0 0 auto"><button class="secondary" data-dust="over">fill (4, 14) — overfill</button></div>
+      <div style="flex:0 0 auto"><button class="secondary" data-dust="expired">settle at t = 2000 — expired</button></div>
+      <div style="flex:0 0 auto"><button class="secondary" data-dust="reveal">wrong reveal for o10</button></div>
+    </div>
+    <div id="dustlog" style="margin-top:12px">pick a fill to test the gate.</div>
+  </div>
+
+  <footer class="note">
+    Run the real thing: <span class="num">lake exe poc-darkpool</span> — 22/22 checks, including a 750-pair
+    matching sweep and a 750-pair settlement-conservation sweep. Design source:
+    <span class="num">github.com/Solizardking/Dark-Pool-main</span>; TEE component:
+    <span class="num">github.com/Solizardking/clawd-tee</span> (modeled as a boundary only).
+  </footer>
+</div>
+
+<script>
+// CORE-BEGIN
+// DarkPoolCore — DOM-free mirror of Poc/DarkPool.lean. Amounts are
+// BigInt; division floors like Nat, subtraction truncates at 0.
+// SHA-256 (SubtleCrypto) stands in for the Lean sha256 of the
+// encoded bytes — the encodings are byte-identical by construction.
+const TE = new TextEncoder();
+const nsub = (a, b) => (a > b ? a - b : 0n);
+const le64 = (n) => {
+  const b = new Uint8Array(8); let x = BigInt(n);
+  for (let i = 0; i < 8; i++) { b[i] = Number(x & 255n); x >>= 8n; }
+  return b;
+};
+const concatB = (...arrs) => {
+  const out = new Uint8Array(arrs.reduce((s, a) => s + a.length, 0));
+  let off = 0; for (const a of arrs) { out.set(a, off); off += a.length; }
+  return out;
+};
+const sha256 = async (bytes) =>
+  new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+const hex = (bytes) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
+const bytesEq = (a, b) => a.length === b.length && a.every((v, i) => v === b[i]);
+
+const mkOrder = (id, user, side, sellAmt, minBuy) =>
+  ({ id, user, side, sellAmt: BigInt(sellAmt), minBuy: BigInt(minBuy),
+     expiresAt: 1000, seq: 0, filledSell: 0n, filledBuy: 0n });
+const remainingSell = (o) => nsub(o.sellAmt, o.filledSell);
+const remainingBase = (o) =>
+  o.side === "sell" ? nsub(o.sellAmt, o.filledSell) : nsub(o.minBuy, o.filledBuy);
+const valid = (o) => o.sellAmt > 0n && o.minBuy > 0n;
+const active = (o, now) =>
+  valid(o) && now < o.expiresAt && remainingSell(o) > 0n && remainingBase(o) > 0n;
+const crosses = (s, b) => s.minBuy * b.minBuy <= b.sellAmt * s.sellAmt;
+const crossesPair = (a, b) =>
+  a.side === "sell" && b.side === "buy" ? crosses(a, b) :
+  a.side === "buy" && b.side === "sell" ? crosses(b, a) : false;
+const encodeOrder = (o, salt) => concatB(
+  le64(o.id), le64(o.user), Uint8Array.of(o.side === "sell" ? 1 : 0),
+  le64(o.sellAmt), le64(o.minBuy), le64(o.expiresAt), salt);
+const commitOf = async (o, salt) => sha256(encodeOrder(o, salt));
+const quoteAt = (maker, q) =>
+  maker.side === "sell"
+    ? (maker.sellAmt === 0n ? 0n : (q * maker.minBuy + maker.sellAmt - 1n) / maker.sellAmt)
+    : (maker.minBuy === 0n ? 0n : (q * maker.sellAmt) / maker.minBuy);
+const applyFill = (o, f) =>
+  o.side === "sell"
+    ? { ...o, filledSell: o.filledSell + f.baseQty, filledBuy: o.filledBuy + f.quoteQty }
+    : { ...o, filledSell: o.filledSell + f.quoteQty, filledBuy: o.filledBuy + f.baseQty };
+const finalize = (o) =>
+  remainingBase(o) === 0n || remainingSell(o) === 0n
+    ? [{ ...o, filledSell: o.sellAmt }, remainingSell(o), true]
+    : [o, 0n, false];
+const candLe = (a, b) =>
+  a.minBuy * b.sellAmt < b.minBuy * a.sellAmt ||
+  (a.minBuy * b.sellAmt === b.minBuy * a.sellAmt && a.seq <= b.seq);
+const sortCands = (l) => [...l].sort((x, y) =>
+  x.id === y.id ? 0 : candLe(x, y) ? -1 : 1);
+const matchStep = (now, inc, c) => {
+  if (c.side === inc.side) return [inc, c, null];
+  if (!(active(c, now) && active(inc, now))) return [inc, c, null];
+  if (!crossesPair(inc, c)) return [inc, c, null];
+  const q = remainingBase(inc) < remainingBase(c) ? remainingBase(inc) : remainingBase(c);
+  const qq = quoteAt(c, q);
+  const f = inc.side === "buy"
+    ? { sellId: c.id, buyId: inc.id, baseQty: q, quoteQty: qq }
+    : { sellId: inc.id, buyId: c.id, baseQty: q, quoteQty: qq };
+  return [applyFill(inc, f), applyFill(c, f), f];
+};
+const matchList = (now, inc, cs) => {
+  let cur = inc; const out = []; const fs = [];
+  for (const c of cs) {
+    const [i2, c2, f] = matchStep(now, cur, c);
+    cur = i2; out.push(c2); if (f) fs.push(f);
+  }
+  return [cur, out, fs];
+};
+
+const newState = (baseBal, quoteBal) => ({
+  commits: new Map(), book: [], reveals: new Map(),
+  baseBal: new Map(Object.entries(baseBal).map(([k, v]) => [Number(k), BigInt(v)])),
+  quoteBal: new Map(Object.entries(quoteBal).map(([k, v]) => [Number(k), BigInt(v)])),
+  receipts: [], nextSeq: 0,
+});
+const balOf = (m, u) => m.get(u) ?? 0n;
+const credit = (m, u, amt) => m.set(u, balOf(m, u) + amt);
+const contribBase = (o) => (o.side === "sell" ? remainingSell(o) : 0n);
+const contribQuote = (o) => (o.side === "buy" ? remainingSell(o) : 0n);
+const sumBal = (m) => [...m.values()].reduce((s, v) => s + v, 0n);
+const totalBase = (st) => sumBal(st.baseBal) + st.book.reduce((s, o) => s + contribBase(o), 0n);
+const totalQuote = (st) => sumBal(st.quoteBal) + st.book.reduce((s, o) => s + contribQuote(o), 0n);
+const findOrder = (st, id) => st.book.find((o) => o.id === id);
+
+async function commitOrder(st, o, salt, now) {
+  if (!valid(o)) return false;
+  if (findOrder(st, o.id)) return false;
+  if (st.commits.has(o.id)) return false;
+  const led = o.side === "sell" ? st.baseBal : st.quoteBal;
+  if (balOf(led, o.user) < o.sellAmt) return false;
+  led.set(o.user, balOf(led, o.user) - o.sellAmt);
+  const stored = { ...o, seq: st.nextSeq, filledSell: 0n, filledBuy: 0n };
+  st.book.push(stored);
+  st.commits.set(o.id, { user: o.user, hash: await commitOf(o, salt), settledSell: 0n, status: "active" });
+  st.reveals.set(o.id, salt);
+  st.nextSeq += 1;
+  return true;
+}
+
+// The 16-check settlement gate (Poc.DarkPool.verifyFill), in order.
+// Returns [ok, failedCheckName].
+async function verifyFill(s, b, sc, bc, ss, bs, sFill, bFill, now) {
+  const checks = [
+    ["sell side is .sell", s.side === "sell"],
+    ["buy side is .buy", b.side === "buy"],
+    ["sell commitment active", sc.status === "active"],
+    ["buy commitment active", bc.status === "active"],
+    ["sell commitment user matches", sc.user === s.user],
+    ["buy commitment user matches", bc.user === b.user],
+    ["sell reveal opens its commitment", bytesEq(await commitOf(s, ss), sc.hash)],
+    ["buy reveal opens its commitment", bytesEq(await commitOf(b, bs), bc.hash)],
+    ["sell unexpired", now < s.expiresAt],
+    ["buy unexpired", now < b.expiresAt],
+    ["sell fill positive", sFill > 0n],
+    ["buy fill positive", bFill > 0n],
+    ["sell fill within its commitment", sFill + s.filledSell <= s.sellAmt],
+    ["buy fill within its commitment", bFill + b.filledSell <= b.sellAmt],
+    ["seller slippage: fill·minBuy ≤ quote·sellAmt", sFill * s.minBuy <= bFill * s.sellAmt],
+    ["buyer slippage: quote·minBuy ≤ fill·sellAmt", bFill * b.minBuy <= sFill * b.sellAmt],
+  ];
+  for (const [name, ok] of checks) if (!ok) return [false, name];
+  return [true, ""];
+}
+
+async function settle(st, sellId, buyId, sFill, bFill, now) {
+  const s = findOrder(st, sellId), b = findOrder(st, buyId);
+  const sc = st.commits.get(sellId), bc = st.commits.get(buyId);
+  const ss = st.reveals.get(sellId), bs = st.reveals.get(buyId);
+  if (!s || !b || !sc || !bc || !ss || !bs) return [false, "unknown order, commitment, or reveal"];
+  const [ok, why] = await verifyFill(s, b, sc, bc, ss, bs, sFill, bFill, now);
+  if (!ok) return [false, why];
+  const f = { sellId, buyId, baseQty: sFill, quoteQty: bFill };
+  const [sf, sref, sclosed] = finalize(applyFill(s, f));
+  const [bf, bref, bclosed] = finalize(applyFill(b, f));
+  st.book = st.book.map((o) => (o.id === sellId ? sf : o.id === buyId ? bf : o));
+  sc.settledSell += sFill; sc.status = sclosed ? "settled" : "active";
+  bc.settledSell += bFill; bc.status = bclosed ? "settled" : "active";
+  credit(st.baseBal, b.user, sFill); credit(st.baseBal, s.user, sref);
+  credit(st.quoteBal, s.user, bFill); credit(st.quoteBal, b.user, bref);
+  const batchHash = await sha256(concatB(le64(sellId), le64(buyId), le64(sFill), le64(bFill)));
+  st.receipts.push({ id: st.receipts.length, sellId, buyId, baseQty: sFill, quoteQty: bFill, batchHash });
+  return [true, ""];
+}
+
+async function submitOrder(st, o, salt, now) {
+  const seqBefore = st.nextSeq;
+  if (!(await commitOrder(st, o, salt, now))) return false;
+  const committed = { ...o, seq: seqBefore, filledSell: 0n, filledBuy: 0n };
+  const cands = sortCands(st.book.filter((x) => x.side !== o.side && x.id !== o.id));
+  const [, , fs] = matchList(now, committed, cands);
+  for (const f of fs) await settle(st, f.sellId, f.buyId, f.baseQty, f.quoteQty, now);
+  return true;
+}
+
+function cancelOrder(st, id, caller) {
+  const c = st.commits.get(id);
+  const o = findOrder(st, id);
+  if (!c || !o || c.status !== "active" || c.user !== caller) return false;
+  const led = o.side === "sell" ? st.baseBal : st.quoteBal;
+  credit(led, o.user, remainingSell(o));
+  st.book = st.book.filter((x) => x.id !== id);
+  c.status = "cancelled";
+  return true;
+}
+// CORE-END
+
+// ---- page wiring ----
+const $ = (id) => document.getElementById(id);
+const NAMES = { 1: "A", 2: "B", 3: "C", 4: "D", 5: "E", 6: "F", 7: "G" };
+let st = null;
+
+function render() {
+  if (!st) return;
+  $("st-tbase").textContent = totalBase(st).toString();
+  $("st-tquote").textContent = totalQuote(st).toString();
+  $("st-rcpt").textContent = st.receipts.length.toString();
+  const lines = [];
+  for (const o of st.book) {
+    const c = st.commits.get(o.id);
+    lines.push(`#${o.id} ${NAMES[o.user] ?? o.user} ${o.side} sellAmt ${o.sellAmt} minBuy ${o.minBuy} ` +
+      `filled ${o.filledSell}/${o.filledBuy} · resting escrow ${remainingSell(o)} · commit ${c ? c.status : "?"}`);
+  }
+  if (!st.book.length) lines.push("(book empty)");
+  const bals = [];
+  for (const u of [1, 2, 3, 4, 5]) {
+    bals.push(`${NAMES[u]}: base ${balOf(st.baseBal, u)} · quote ${balOf(st.quoteBal, u)}`);
+  }
+  $("book").textContent = lines.join("\n") + "\n— free balances —\n" + bals.join("\n");
+}
+
+async function replay() {
+  const log = [];
+  const say = (s) => log.push(s);
+  st = newState({ 1: 100, 2: 50, 3: 40 }, { 4: 6000, 5: 3000 });
+  const now = 100;
+  const o1 = mkOrder(1, 1, "sell", 100, 5000);
+  const o2 = mkOrder(2, 2, "sell", 50, 2600);
+  const o3 = mkOrder(3, 3, "sell", 40, 2000);
+  const o4 = mkOrder(4, 4, "buy", 6000, 100);
+  const o5 = mkOrder(5, 5, "buy", 3000, 50);
+  const h1 = hex(await commitOf(o1, TE.encode("salt-o1")));
+  say(`commit o1 (A sells 100 base, min 5000 quote) — the chain sees only:`);
+  say(`  ${h1}`);
+  say(h1 === "5ab2a19f89314bd1b7b837917f911d851f37b5c7c57a81109a54300ac3287aa8"
+    ? "  ✓ matches the Lean binary's commitment for o1"
+    : "  ✗ MISMATCH against the Lean binary's commitment");
+  await submitOrder(st, o1, TE.encode("salt-o1"), now);
+  say(`  totals after commit: base ${totalBase(st)} · quote ${totalQuote(st)}`);
+  await submitOrder(st, o2, TE.encode("salt-o2"), now);
+  await submitOrder(st, o3, TE.encode("salt-o3"), now);
+  say("commit o2 (B sells 50 @ min 2600), o3 (C sells 40 @ min 2000) — book rests");
+  await submitOrder(st, o4, TE.encode("salt-o4"), now);
+  say("submit o4 (D buys, 6000 quote / min 100 base): fills o1 in full — 100 base for 5000 quote; 1000 quote refunded");
+  say(`  totals: base ${totalBase(st)} · quote ${totalQuote(st)}`);
+  await submitOrder(st, o5, TE.encode("salt-o5"), now);
+  say("submit o5 (E buys, 3000 quote / min 50 base): o3 first (rate 50 < 52), then o2 partial; 480 quote refunded");
+  for (const r of st.receipts) {
+    say(`  receipt #${r.id}: sell #${r.sellId} -> buy #${r.buyId}: ${r.baseQty} base for ${r.quoteQty} quote · batch ${hex(r.batchHash).slice(0, 16)}…`);
+  }
+  say(`  totals: base ${totalBase(st)} · quote ${totalQuote(st)}`);
+  cancelOrder(st, 2, 2);
+  say("cancel o2 by B: 40 base refunded");
+  say(`  totals: base ${totalBase(st)} · quote ${totalQuote(st)}`);
+  const expect =
+    totalBase(st) === 190n && totalQuote(st) === 9000n &&
+    balOf(st.baseBal, 4) === 100n && balOf(st.baseBal, 5) === 50n &&
+    balOf(st.quoteBal, 1) === 5000n && balOf(st.quoteBal, 2) === 520n &&
+    balOf(st.quoteBal, 3) === 2000n && balOf(st.quoteBal, 4) === 1000n &&
+    balOf(st.quoteBal, 5) === 480n && balOf(st.baseBal, 2) === 40n &&
+    st.receipts.length === 3;
+  say(expect
+    ? "REPLAY ✓ — every balance, fill, refund, and total matches the Lean binary (poc-darkpool: 22/22)"
+    : "REPLAY ✗ — mismatch against the Lean binary's values");
+  $("log").textContent = log.join("\n");
+  render();
+}
+
+async function dust(kind) {
+  const d = newState({ 6: 3 }, { 7: 34 });
+  const o10 = mkOrder(10, 6, "sell", 3, 10);
+  const o11 = mkOrder(11, 7, "buy", 34, 10);
+  await commitOrder(d, o10, TE.encode("dust-s"), 100);
+  await commitOrder(d, o11, TE.encode("dust-b"), 100);
+  let res;
+  if (kind === "badprop") res = await settle(d, 10, 11, 1n, 4n, 100);
+  else if (kind === "good") res = await settle(d, 10, 11, 3n, 10n, 100);
+  else if (kind === "over") res = await settle(d, 10, 11, 4n, 14n, 100);
+  else if (kind === "expired") res = await settle(d, 10, 11, 3n, 10n, 2000);
+  else { d.reveals.set(10, TE.encode("wrong")); res = await settle(d, 10, 11, 3n, 10n, 100); }
+  $("dustlog").textContent = res[0]
+    ? `SETTLED — the gate accepted the fill (totals after: base ${totalBase(d)} · quote ${totalQuote(d)}, both conserved)`
+    : `REJECTED — failed check: ${res[1]}`;
+}
+
+$("btn-replay").addEventListener("click", replay);
+$("btn-reset").addEventListener("click", () => {
+  st = null; $("log").textContent = "…"; $("book").textContent = "not started — replay the demo.";
+  $("st-tbase").textContent = "—"; $("st-tquote").textContent = "—"; $("st-rcpt").textContent = "—";
+});
+document.querySelectorAll("[data-dust]").forEach((b) =>
+  b.addEventListener("click", () => dust(b.dataset.dust)));
+</script>
+</body>
+</html>

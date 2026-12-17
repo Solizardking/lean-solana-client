@@ -1,0 +1,20 @@
+# Lean Solana client live demo (demo/server.py) — dashboard at / and the
+# five Lean PoC front ends at /poc/. Replaces the vanished Railway deploy
+# behind lean.clawdcompute.us. Build context = repo root layout:
+#   docker build -f demo/Dockerfile .
+app = "lean-solana-client"
+primary_region = "iad"
+
+[build]
+  dockerfile = "demo/Dockerfile"
+
+[http_service]
+  internal_port = 8787
+  force_https = true
+  auto_stop_machines = false
+  auto_start_machines = true
+  min_machines_running = 1
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "512mb"
