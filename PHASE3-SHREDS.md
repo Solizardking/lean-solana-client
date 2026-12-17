@@ -64,12 +64,22 @@ checks, and the retransmitter signature on resigned shreds.
 - Still to do as a third source: shreds captured off mainnet Turbine on the
   Fly host, verified against the slot leader's identity.
 
+## Offline recovery fixture
+
+Run `bash scripts/build_shred_receipt.sh`, then
+`python3 -I tests/shred/replay_fixture_test.py`. Against the existing pinned
+Agave v4.4.2 fixture, the Python reference recovers a single resigned 32:32 FEC
+batch from leader-verified shreds and compares the reconstructed 3,000 bytes
+against the known Agave generator input. The tests include recovering from
+coding shreds alone, mixed loss with reordering, insufficient or duplicate
+shards, corrupt input, and incorrect pins. The fixture contains synthetic
+bytes, not serialized Solana entries. This is not a Lean proof, multi-batch
+slot reassembly, a mainnet capture, ledger replay, or a voting path.
+
 ## Next slices
 
-1. Reed–Solomon recovery over GF(2⁸) for a FEC set with missing shards.
-   The Agave fixture already holds a full 32:32 set with Agave's own parity
-   (reed-solomon-erasure 6.0.0), so recovery can be tested by dropping up
-   to 32 shards and comparing against the committed bytes.
+1. Port the bounded offline FEC reference to Lean and compare it against
+   Agave for every supported shred layout.
 2. A mainnet Turbine capture as a third vector source, run through
    `lean-shred-verify` against the epoch's schedule from our own node. Needs
    an authorized raw-shred feed; the Fly service exposes gossip only.
