@@ -140,7 +140,7 @@ def tool_verify_proof(a, authed):
                 extra = "".join(f"\n#print axioms {n}" for n in names if SAFE_NAME.match(n))
                 with open(p, "w") as f:
                     f.write(source + "\n" + extra + "\n")
-                r = run(["lean", p], cwd=d, timeout=int(a.get("timeout_s", 60)) if int(a.get("timeout_s", 60)) <= 120 else 120, env=lean_env())
+                r = run(["lean", "--threads=1", p], cwd=d, timeout=int(a.get("timeout_s", 60)) if int(a.get("timeout_s", 60)) <= 120 else 120, env=lean_env())
         text = r["out"] + r["err"]
         has_sorry = bool(re.search(r"declaration uses 'sorry'|sorryAx", text)) or bool(SORRY_RE.search(re.sub(r"--.*", "", source)))
         verified = r["rc"] == 0 and not has_sorry and not r.get("timeout")
@@ -168,7 +168,7 @@ def tool_verify_proof(a, authed):
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "Check.lean")
             with open(p, "w") as f: f.write(body)
-            r = run(["lean", p], cwd=d, timeout=90, env=lean_env())
+            r = run(["lean", "--threads=1", p], cwd=d, timeout=90, env=lean_env())
     text = r["out"] + r["err"]
     std = {"propext", "Classical.choice", "Quot.sound"}
     per = {}
