@@ -12,7 +12,22 @@ inputs:
     description: Run the experimental lsc unsigned message fixtures.
     required: false
     default: 'false'
+  prover-api-key:
+    description: Optional LEAN Prover API key. When set, each file is also sent to the prover service for a remote verdict. Pass it from a secret. Leave empty to stay fully offline.
+    required: false
+    default: ''
+  prover-url:
+    description: LEAN Prover base URL (https only).
+    required: false
+    default: https://prover.lean.trading
+  prover-project:
+    description: Prover environment, core or mathlib.
+    required: false
+    default: core
 outputs:
+  remote-verified:
+    description: Number of files the remote prover verified (empty if the remote step did not run).
+    value: ${{ steps.remote.outputs.remote-verified }}
   proof-count:
     description: Number of source files checked, not number of theorems.
     value: ${{ steps.check.outputs.proof-count }}
@@ -31,3 +46,12 @@ runs:
         CLAWD_PROOF_FILES: ${{ inputs.proof-files }}
         CLAWD_NATIVE_FIXTURES: ${{ inputs.native-fixtures }}
       run: bash "$GITHUB_ACTION_PATH/scripts/action_verify.sh"
+    - id: remote
+      if: ${{ inputs.prover-api-key != '' }}
+      shell: bash
+      env:
+        PROVER_KEY: ${{ inputs.prover-api-key }}
+        PROVER_URL: ${{ inputs.prover-url }}
+        PROVER_PROJECT: ${{ inputs.prover-project }}
+        PROVER_FILES: ${{ inputs.proof-files }}
+      run: python3 -I "$GITHUB_ACTION_PATH/scripts/prover_remote.py"

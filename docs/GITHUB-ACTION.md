@@ -58,3 +58,14 @@ The native writer is an experimental unsigned layout implementation, separate fr
 ## Marketplace
 
 The action is released from this public repository with a root `action.yml`. Publishing to GitHub Marketplace is done by the repository owner from the release page.
+
+## Remote verdicts from prover.lean.trading (opt-in)
+
+```yaml
+- uses: Solizardking/lean-solana-client@v1
+  with:
+    proof-files: proofs/UnsignedMessage.lean
+    prover-api-key: ${{ secrets.LEAN_PROVER_KEY }}
+```
+
+When `prover-api-key` is set, after the local kernel check each listed file is also sent to `prover-url` (default `https://prover.lean.trading`, https only) and the step fails unless the service reports `verified: true`. This transmits your source to that service; leave the key empty to stay offline. Fork PRs do not receive secrets, so the remote step is skipped there. Output `remote-verified` counts verified files, and a job summary lists each file's SHA-256 prefix and verdict.
