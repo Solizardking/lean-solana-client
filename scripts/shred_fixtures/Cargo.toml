@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2021"
 description = "Agave-side fixture generator for the Lean shred parser/verifier tests: real Merkle shreds produced by Agave's own Shredder (solana-ledger =4.4.2, the version mainnet runs)."
 publish = false
+default-run = "shred-fixtures"
 
 [dependencies]
 # solana-ledger 4.4.2's own requirements: keypair ^4.0.0, signer ^4.0.0,
@@ -13,6 +14,14 @@ solana-keypair = "4"
 solana-signer = "4"
 solana-hash = "4.6"
 ed25519-dalek = "3"
+# PoH slot fixture (src/bin/poh_fixtures.rs): versions resolve to Agave v4.4.2's lock.
+solana-entry = { version = "=4.4.2", features = ["agave-unstable-api"] }
+solana-transaction = { version = "5", features = ["verify"] }
+solana-system-transaction = "5"
+solana-system-interface = { version = "3", features = ["bincode"] }
+solana-message = "5"
+solana-pubkey = "4"
+wincode = "0.6"
 
 # Mirrors [patch.crates-io] in Agave v4.4.2's workspace Cargo.toml (tag
 # v4.4.2, commit 1def29e): solana-ledger's blockstore needs Anza's rocksdb

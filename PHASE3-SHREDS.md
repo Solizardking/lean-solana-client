@@ -109,6 +109,9 @@ other supported shred layouts remains open under Next slices 1.
 2. A mainnet Turbine capture as a third vector source, run through
    `lean-shred-verify` against the epoch's schedule from our own node. Needs
    an authorized raw-shred feed; the Fly service exposes gossip only.
-3. Reassemble data shreds into entries for a slot; report incomplete slots.
+3. Reassemble data shreds into entries for a slot: done for one
+   DATA_COMPLETE range per slot in P4 slice 1 ([PHASE4-POH.md](PHASE4-POH.md)),
+   which also runs the Lean FEC recovery on a second layout (chained, not
+   resigned). Several ranges and incomplete-slot reporting remain.
 4. A UDP receiver on the Fly host feeding the dashboard: shreds/s, verified,
    rejected by reason.

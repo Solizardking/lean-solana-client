@@ -4500,10 +4500,17 @@ name = "shred-fixtures"
 version = "0.1.0"
 dependencies = [
  "ed25519-dalek 3.0.0",
+ "solana-entry",
  "solana-hash",
  "solana-keypair",
  "solana-ledger",
+ "solana-message",
+ "solana-pubkey 4.3.0",
  "solana-signer",
+ "solana-system-interface",
+ "solana-system-transaction",
+ "solana-transaction",
+ "wincode",
 ]
 
 [[package]]
