@@ -8,6 +8,8 @@ import base64, json, os, subprocess, sys, time, urllib.request
 from http.server import BaseHTTPRequestHandler, HTTPServer
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "scripts"))
 import clawd_app, prover_remote
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import durable, isolated
 
 API = "https://api.github.com"
 
@@ -58,9 +60,14 @@ def main():
     cfg = {"installation_id": int(os.environ["APP_INSTALLATION_ID"]), "repos": parse_repos(os.environ["APP_REPOS"]), "toolchain": "leanprover/lean4:v4.36.0"}
     secret = os.environ["APP_WEBHOOK_SECRET"]
     gh = GH(os.environ["APP_ID"], os.environ["APP_PRIVATE_KEY_PATH"], cfg["installation_id"])
-    base, key = prover_remote.check_url(os.environ.get("PROVER_URL", "https://prover.lean.trading")), os.environ["PROVER_KEY"]
-    prover = lambda src: prover_remote.verify_one(base, key, "core", src, 600).get("verified") is True
-    dedupe = clawd_app.Dedupe()
+    prover_remote.check_url(os.environ.get("PROVER_URL", "https://prover.lean.trading"))
+    prover_env = {k: os.environ[k] for k in isolated.ALLOWED if k in os.environ}
+    assert "PROVER_KEY" in prover_env, "PROVER_KEY required"
+    for k in isolated.ALLOWED:  # the server process itself never keeps the prover key
+        if k == "PROVER_KEY":
+            os.environ.pop(k, None)
+    prover = lambda src: isolated.verify(src, parent_env=prover_env)
+    dedupe = durable.DurableDedupe(os.environ.get("APP_DB_PATH", "deliveries.sqlite"))
 
     class H(BaseHTTPRequestHandler):
         def log_message(self, *a): pass
