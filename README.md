@@ -470,3 +470,7 @@ proven of it, System-transfer and Memo building blocks, a token-vault template p
 LiteSVM, the `sos` CLI (`lsk` alias) with JSON proof status and a deployed-build hash check. See
 [`sos/docs/sos.md`](sos/docs/sos.md) and [`sos/ASSUMPTIONS.md`](sos/ASSUMPTIONS.md). It is a separate Lake package
 (`cd sos && lake build`); the client's own build is unchanged.
+
+### Read-only PQ intent check
+
+The [PQ intent CLI](demo/PQ-INTENT.md) verifies registry-bound ML-DSA-44 signatures off-chain; it does not sign or submit transactions.

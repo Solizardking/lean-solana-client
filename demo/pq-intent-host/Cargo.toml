@@ -1,0 +1,11 @@
+[package]
+name = "lean-client-pq-intent-host"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+clawd-pq-verifier = { git = "https://github.com/Solizardking/pQ-verifier", rev = "fb002d60e4d0800d26c03e93a635352f0e26c5c0" }
+
+[dev-dependencies]
+ml-dsa = { version = "=0.1.3", default-features = false }
