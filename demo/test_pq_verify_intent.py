@@ -52,6 +52,7 @@ class PqIntentTest(unittest.TestCase):
 
     def test_accepts_and_never_consumes(self):
         result = v.verify(self.args, self.rpc)
+        self.assertTrue(result["registry_record_checked"])
         self.assertTrue(result["signature_valid"])
         self.assertFalse(result["nonce_consumed"])
         self.assertFalse(result["action_executed"])

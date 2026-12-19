@@ -79,6 +79,36 @@ def rpc(method, params):
         raise ValueError(f"{method} failed ({type(exc).__name__})") from None
 
 
+def lookup_record(authority, query=rpc):
+    """Validate a finalized account returned by the configured RPC."""
+    address(authority)
+    if query("getGenesisHash", []) != GENESIS:
+        raise ValueError("RPC genesis does not match the pinned Solana mainnet genesis")
+    pda, _ = derive_record_pda(authority, PROGRAM)
+    result = query("getAccountInfo", [pda, {"encoding": "base64", "commitment": "finalized"}])
+    slot, account = u64(result["context"]["slot"]), result["value"]
+    if account is None:
+        raise ValueError("no finalized registry record at the derived PDA")
+    if account["owner"] != PROGRAM or account["executable"] is not False:
+        raise ValueError("wrong owner or executable registry record")
+    data = account["data"]
+    if not isinstance(data, list) or len(data) != 2 or data[1] != "base64":
+        raise ValueError("unexpected account encoding")
+    record = decode_record(base64.b64decode(data[0], validate=True))
+    if record["authority"] != authority or not (
+        record["registered_slot"] <= record["updated_slot"] <= slot
+    ):
+        raise ValueError("wrong authority or invalid record slots")
+    return pda, slot, record
+
+
+def inspect_record(authority, query=rpc):
+    pda, slot, record = lookup_record(authority, query)
+    return dict(registry_record_checked=True, signature_valid=None, cluster="mainnet",
+                registry=PROGRAM, record_pda=pda, finalized_context_slot=slot,
+                record=record, nonce_consumed=False, action_executed=False)
+
+
 def verify(args, query=rpc):
     authority = address(args.authority)
     verifier = address(args.verifier)
@@ -98,23 +128,7 @@ def verify(args, query=rpc):
     signature = unhex(envelope["signature_hex"], 2420)
     proof = unhex(envelope["proof_hex"], 102, exact=False)
 
-    if query("getGenesisHash", []) != GENESIS:
-        raise ValueError("RPC genesis does not match the pinned Solana mainnet genesis")
-    pda, _ = derive_record_pda(args.authority, PROGRAM)
-    result = query("getAccountInfo", [pda, {"encoding": "base64", "commitment": "finalized"}])
-    slot, account = u64(result["context"]["slot"]), result["value"]
-    if account is None:
-        raise ValueError("no finalized registry record at the derived PDA")
-    if account["owner"] != PROGRAM or account["executable"] is not False:
-        raise ValueError("wrong owner or executable registry record")
-    data = account["data"]
-    if not isinstance(data, list) or len(data) != 2 or data[1] != "base64":
-        raise ValueError("unexpected account encoding")
-    record = decode_record(base64.b64decode(data[0], validate=True))
-    if record["authority"] != args.authority or not (
-        record["registered_slot"] <= record["updated_slot"] <= slot
-    ):
-        raise ValueError("wrong authority or invalid record slots")
+    pda, slot, record = lookup_record(args.authority, query)
     schemes = [s["id"] for s in record["schemes"]]
     frame = (
         address(GENESIS) + address(PROGRAM) + verifier + authority + action
@@ -125,7 +139,7 @@ def verify(args, query=rpc):
     run = subprocess.run([str(args.host.resolve())], input=frame, capture_output=True, timeout=10)
     if run.returncode != 0:
         raise ValueError("verifier rejected the intent: " + run.stderr.decode(errors="replace").strip())
-    return dict(signature_valid=True, cluster="mainnet", registry=PROGRAM,
+    return dict(registry_record_checked=True, signature_valid=True, cluster="mainnet", registry=PROGRAM,
                 record_pda=pda, finalized_context_slot=slot,
                 nonce=nonce, nonce_consumed=False, action_executed=False)
 
@@ -133,13 +147,21 @@ def verify(args, query=rpc):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--authority", required=True, help="expected registry authority address")
-    parser.add_argument("--verifier", required=True, help="expected verifier domain address")
-    parser.add_argument("--action-digest", required=True, help="trusted action digest, 32-byte hex")
-    parser.add_argument("--expected-nonce", required=True, type=int, help="expected nonce from trusted state")
-    parser.add_argument("--envelope", required=True, type=Path)
+    parser.add_argument("--lookup-only", action="store_true", help="print the finalized record without checking a signature")
+    parser.add_argument("--verifier", help="expected verifier domain address")
+    parser.add_argument("--action-digest", help="trusted action digest, 32-byte hex")
+    parser.add_argument("--expected-nonce", type=int, help="expected nonce from trusted state")
+    parser.add_argument("--envelope", type=Path)
     parser.add_argument("--host", default=DEFAULT_HOST, type=Path, help="local built Rust adapter")
+    args = parser.parse_args()
+    verify_only = ("verifier", "action_digest", "expected_nonce", "envelope")
+    if args.lookup_only and any(getattr(args, name) is not None for name in verify_only):
+        parser.error("--lookup-only cannot be combined with intent arguments")
+    if not args.lookup_only and any(getattr(args, name) is None for name in verify_only):
+        parser.error("provide --lookup-only or all four intent arguments")
     try:
-        print(json.dumps(verify(parser.parse_args()), indent=2))
+        result = inspect_record(args.authority) if args.lookup_only else verify(args)
+        print(json.dumps(result, indent=2))
     except (ValueError, KeyError, TypeError, OSError, RegistryError, subprocess.TimeoutExpired) as error:
         print(f"Not verified: {error}", file=sys.stderr)
         return 1
