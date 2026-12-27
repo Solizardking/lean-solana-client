@@ -1,0 +1,27 @@
+{
+  "compiler_sha256": "b1eef74c507092b239e5efc691868be360a9d2f5381a7f3ec807530655e41583",
+  "emitter_sha256": "5ae7fced78642e6514bc5d73041728e6ae4c396f97b49a76e4df2012445ae28f",
+  "gcc": "gcc (Debian 14.2.0-19) 14.2.0",
+  "llvm_ir_sha256": "5461a5150c4ce4a0d2f4e313325acb777ba8c94660bd8d84d89c446b5596ec4d",
+  "python": "3.12.16",
+  "results": {
+    "O0": {
+      "cases": 3825,
+      "mismatches": 0,
+      "object_bytes": 1008,
+      "object_sha256": "8b29cf94024b0204cf4e53f2af29289b5ca6772f6717640f45a9a9784fc2103e",
+      "repeat_equal": true
+    },
+    "O3": {
+      "cases": 3825,
+      "mismatches": 0,
+      "object_bytes": 672,
+      "object_sha256": "734ac80566bb03b9591060a88cfa07c1ce120c91aa3bb5d6c130a95a976fca3c",
+      "repeat_equal": true
+    }
+  },
+  "schema": "lean-crust-client/host-feasibility/v1",
+  "scope": "manual LLVM lowering of exactly the pinned typed IR, synthetic counts only; not a native general compiler, Lean equivalence, client runtime or validator",
+  "target": "x86_64-pc-linux-gnu",
+  "typed_ir_sha256": "bf42e0c2be24331e125da73812e81cbd32ce006f1d80d02126c13bbf643d4d91"
+}
