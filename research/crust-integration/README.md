@@ -70,3 +70,41 @@ was unavailable here: these statements have **not** been kernel checked.
 Use the client's pinned Lean toolchain to check the candidate, and separately
 establish a theorem relating the u64 source semantics to this model; a Lean
 model proof alone would not prove the emitted LLVM object.
+
+## P2: bounded standalone offline CLI
+
+The native feasibility module is now linked into a static Linux x86-64
+executable. The C wrapper parses unsigned decimal counts and displays JSON;
+all three count computations are from the pinned Crust typed IR via the
+fixed LLVM lowering. This is a functional CLI for this bounded offline scope,
+not a Solana network or validator implementation.
+
+```sh
+python3 research/crust-integration/build_client.py \
+  --crust-root /path/to/Crust --llvm-emitter /path/to/compile_host.py \
+  --out /tmp/crust-client
+/tmp/crust-client summary 192 160
+/tmp/crust-client counts 192 160 32
+python3 research/crust-integration/client_smoke.py /tmp/crust-client
+```
+
+Observed: 3,600 valid CLI cases, seven malformed command-line inputs correctly
+rejected, zero mismatches, two identical 758,616-byte static ELF builds on
+the recorded toolchain. The executable includes the static C runtime, so its
+size is not comparable to the 672-byte relocatable object.
+
+`GeneratedBatchSummary.lean` is generated from the actual .crust source using
+the checked-u64 Lean backend introduced in Crust
+[#302](https://github.com/Solizardking/Crust/pull/302). The build checks that
+the checked-in generated source equals a fresh translation. The independent
+Nat specification and compiler-generated checked-u64 model still require
+kernel verification and a correspondence theorem, and neither establishes
+native object correctness on its own.
+
+Related prior research: [CL-04 Agave host arithmetic](https://github.com/Solizardking/Crust/pull/583)
+tested a separate commission arithmetic port; [OpenClawd Agent Kit #9](https://github.com/Solizardking/OpenClawd-agent-kit/pull/9)
+replaced the old policy core with Crust models. The client does not inherit
+their proof results. The native linker experiment uses no new cryptography,
+transport, ledger execution or voting. A finished Solana client requires
+separate milestones for portable backend coverage, execution semantics,
+state storage, interoperability, independent correctness review and release gates.
