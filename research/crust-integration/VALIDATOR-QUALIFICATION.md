@@ -36,3 +36,9 @@ Both tracks remain experimental. Devnet read-only observation, private
 ordinary conformance rehearsal, devnet validator qualification and mainnet
 release are distinct decisions. No public votes, credentials, funding or
 deployment are authorized or implied by this document.
+
+## Owner Linux ARM64 reproduction (Dec 28, 2026)
+
+At Lean client commit `43c1dfbeb348116b1f6c36a94f2d0d8bc0a3e375`, the owner compiled BatchSummary, GeneratedBatchSummary and BatchCorrespondence to fresh temporary objects with warnings-as-errors, then ran leanchecker on all three. Lean 4.36.0, aarch64-unknown-linux-gnu, commit `611c117bfaf7b7ae1cfcf246ce6fba31e8f509e9`. The printed axiom dependencies: remaining_correspondence [propext, Quot.sound]; complete_correspondence [propext]; count_correspondence [propext, Quot.sound]. Command chain completed. This establishes the three bounded model correspondence results, not executable-level refinement.
+
+Separately, the Crust CV-15 bounded suite reproduced the same counts on the owner's Linux ARM64 and macOS machines. See [Crust state evidence](https://github.com/Solizardking/Crust/blob/d369db1815607d96eaddb8d512c50223a0343b98/research/cv15/STATE-SCOPE.md). No Lean full-runtime or voting claim follows.
