@@ -1,0 +1,12 @@
+{
+  "cases": 3825,
+  "comparisons": 7650,
+  "compiler_sha256": "b1eef74c507092b239e5efc691868be360a9d2f5381a7f3ec807530655e41583",
+  "deterministic_generated_bytes": true,
+  "fixture_sha256": "14fc6f4c2d5bf8e15c488ab6245bb7711132619d106af7670a24e5bc75689f67",
+  "generated_python_sha256": "4e1353bbadc0ba07d94debed2136de9dfe0be5684ca5c9b7240b88d520ab172a",
+  "mismatches": 0,
+  "schema": "lean-crust-client/fictional-counts/v1",
+  "scope": "fictional unsigned record counts only; interpreter and Python emission; no Lean kernel, native host ELF, network, ledger replay, signing, or consensus",
+  "source_sha256": "f36ef54596140ceb1afb3870560616ef48bb0c8ccc0a2a6b6e58900bae1794e5"
+}

@@ -1,0 +1,13 @@
+// Fictional bounded record journal: no accounts, currency or transactions.
+fn append_count(count: u64, added: u64, capacity: u64) -> u64 {
+    if count <= capacity && added <= capacity - count { count + added }
+    else { count }
+}
+
+fn remove_count(count: u64, removed: u64) -> u64 {
+    if removed <= count { count - removed } else { count }
+}
+
+fn remaining_capacity(count: u64, capacity: u64) -> u64 {
+    if count <= capacity { capacity - count } else { 0 }
+}

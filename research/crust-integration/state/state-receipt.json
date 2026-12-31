@@ -1,0 +1,13 @@
+{
+  "comparisons": 24576,
+  "compiler_sha256": "b1eef74c507092b239e5efc691868be360a9d2f5381a7f3ec807530655e41583",
+  "fixture_sha256": "2859a7b5f6efdf1e61c42f54dd257d44653e632de458b30654548f1fe537cade",
+  "generated_python_sha256": "67fbe8d6e8896b5e29ec496cf8778a15025c590cd4aa50e97b2b2867d7e31e1c",
+  "mismatches": 0,
+  "schema": "crust-client/fictional-state-journal/v1",
+  "scope": "synthetic bounded record journal, interpreter and generated Python; no Solana account database, network, execution, funds or consensus",
+  "sequences": 2048,
+  "snapshot_roundtrips": 6144,
+  "source_sha256": "72721c1791dc8b5433f8471b0d6a085ab273b97e22ec40b89bc1f87c5a59d23c",
+  "steps": 6144
+}

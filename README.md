@@ -21,6 +21,10 @@ This repo tests that thesis phase by phase, with real measurements. It's built b
 
 The [Lean Directory report](https://lean.directory/v1/tools/clawd-lean-solana-client) records an independent kernel check of eight compiler modules and 32 theorems at `4c7dda0`. Its scope excludes the PoC and Metaplex modules and does not cover the whole client.
 
+## Crust integration (P0 research)
+
+The client now has an experimental [Crust-language bookkeeping module](research/crust-integration/README.md), compiled through the pinned Crust compiler and compared against an independent integer oracle. Lean, lsc, the existing proofs and research history are preserved. This is a first source-language integration, not a native Crust validator or a new consensus implementation.
+
 ## GitHub Action: CLAWD Lean Solana Verify
 
 [CLAWD Lean Solana Verify](docs/GITHUB-ACTION.md) checks standalone Lean kernel proofs in CI and can optionally build offline native unsigned message fixtures. It runs on Linux x86-64 and needs no secrets.

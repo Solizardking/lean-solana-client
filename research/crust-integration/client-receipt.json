@@ -1,0 +1,10 @@
+{
+  "elf_bytes": 758616,
+  "elf_sha256": "898b2a3f5732fbd896a92ed819d6c7da6694a37dc2aba324a64f4e4020b736a2",
+  "fixture_sha256": "f573124257b1fb2bf64f4398198e57116ab7fcd4c8e05d667209f91d4a4b4378",
+  "invalid_cli_inputs": 7,
+  "mismatches": 0,
+  "schema": "lean-crust-client/native-cli/v1",
+  "scope": "static host executable over fictional count arguments, no ledger, network, signatures or consensus",
+  "valid_cases": 3600
+}

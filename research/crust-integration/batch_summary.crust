@@ -1,0 +1,12 @@
+// Offline client bookkeeping: count fictional replay records, never transactions.
+fn remaining_records(expected: u64, observed: u64) -> u64 {
+    if observed <= expected { expected - observed } else { 0 }
+}
+
+fn batch_complete(expected: u64, observed: u64) -> bool {
+    expected == observed
+}
+
+fn count_agrees(total: u64, left: u64, right: u64) -> bool {
+    left <= total && right == total - left
+}
